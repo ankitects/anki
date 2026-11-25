@@ -25,7 +25,7 @@ decks-create-deck = Create Deck
 decks-custom-steps-in-minutes = Custom steps (in minutes)
 decks-delete-deck = Delete Deck
 # a button that links to AnkiWeb for browsing shared decks
-decks-get-shared = Get Shared
+decks-get-shared = Get Decks
 # import deck from file
 decks-import-file = Import File
 decks-minutes = minutes
@@ -36,6 +36,8 @@ decks-repeat-failed-cards-after = Delay Repeat failed cards after
 decks-study = Study
 decks-study-deck = Study Deck
 decks-filtered-deck-search-empty = No cards matched the provided search. Some cards may have been excluded because they are in a different filtered deck, or suspended.
+decks-choose-deck = Choose Deck
+decks-target-deck-ctrlandd = Target Deck (Ctrl+D)
 
 ## Sort order of cards
 

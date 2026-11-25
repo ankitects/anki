@@ -1,4 +1,4 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 from __future__ import annotations
@@ -6,6 +6,7 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Callable
+from copy import deepcopy
 
 import anki.lang
 import aqt
@@ -32,6 +33,7 @@ from aqt.utils import (
     showWarning,
     tr,
 )
+from aqt.webview import AnkiWebView, AnkiWebViewKind
 
 
 class Preferences(QDialog):
@@ -61,12 +63,21 @@ class Preferences(QDialog):
         qconnect(
             self.form.buttonBox.helpRequested, lambda: openHelp(HelpPage.PREFERENCES)
         )
+
+        self._setup_webview()
         self.silentlyClose = True
         self.setup_collection()
         self.setup_profile()
         self.setup_global()
         self.setup_configurable_answer_keys()
         self.show()
+
+    def _setup_webview(self) -> None:
+        self.web = AnkiWebView(kind=AnkiWebViewKind.PREFERENCES)
+        layout = self.form.labsTab.layout()
+        assert layout is not None
+        layout.addWidget(self.web)
+        self.web.load_sveltekit_page("preferences")
 
     def setup_configurable_answer_keys(self):
         """
@@ -113,6 +124,7 @@ class Preferences(QDialog):
                 callback()
 
         self.update_collection(after_collection_update)
+        self.web.cleanup()
 
     def reject(self) -> None:
         self.accept()
@@ -122,6 +134,7 @@ class Preferences(QDialog):
 
     def setup_collection(self) -> None:
         self.prefs = self.mw.col.get_preferences()
+        self.old_prefs = deepcopy(self.prefs)
 
         form = self.form
 
@@ -187,13 +200,16 @@ class Preferences(QDialog):
         self.prefs.backups.monthly = form.monthly_backups.value()
         self.prefs.backups.minimum_interval_mins = form.minutes_between_backups.value()
 
-        def after_prefs_update(changes: OpChanges) -> None:
+        def after_prefs_update(changes: OpChanges | None = None) -> None:
             self.mw.apply_collection_options()
             on_done()
 
-        set_preferences(parent=self, preferences=self.prefs).success(
-            after_prefs_update
-        ).run_in_background()
+        if self.prefs == self.old_prefs:
+            after_prefs_update()
+        else:
+            set_preferences(parent=self, preferences=self.prefs).success(
+                after_prefs_update
+            ).run_in_background()
 
     # Preferences stored in the profile
     ######################################################################
@@ -384,13 +400,16 @@ class Preferences(QDialog):
         self.setupOptions()
 
     def update_global(self) -> None:
-        restart_required = False
-
-        self.update_video_driver()
+        restart_required = self.update_video_driver()
 
         newScale = self.form.uiScale.value() / 100
         if newScale != self.mw.pm.uiScale():
             self.mw.pm.setUiScale(newScale)
+            restart_required = True
+
+        col = self.mw.col
+        # This notification is disabled in safe mode to prevent it from triggering due to col._experiments always being empty.
+        if not self.mw.safeMode and col._get_experiments_dirty() != col._experiments:
             restart_required = True
 
         if restart_required:
@@ -454,11 +473,13 @@ class Preferences(QDialog):
             self.video_drivers.index(self.mw.pm.video_driver())
         )
 
-    def update_video_driver(self) -> None:
+    def update_video_driver(self) -> bool:
+        """Returns True if the video driver was changed."""
         new_driver = self.video_drivers[self.form.video_driver.currentIndex()]
         if new_driver != self.mw.pm.video_driver():
             self.mw.pm.set_video_driver(new_driver)
-            showInfo(tr.preferences_changes_will_take_effect_when_you())
+            return True
+        return False
 
 
 def video_driver_name_for_platform(driver: VideoDriver) -> str:

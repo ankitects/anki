@@ -1,4 +1,4 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 # coding: utf-8
@@ -63,6 +63,22 @@ def test_genrem():
     note["Back"] = "1"
     note.flush()
     assert len(note.cards()) == 2
+
+
+def test_empty_cards_special_fields():
+    col = getEmptyCol()
+    note = col.newNote()
+    note["Front"] = "1"
+    note["Back"] = "1"
+    col.addNote(note)
+    assert len(note.cards()) == 1
+    m = col.models.current()
+    mm = col.models
+    t = m["tmpls"][0]
+    t["qfmt"] = "{{^Deck}}{{Back}}{{/Deck}}"
+    mm.save(m, templates=True)
+    rep = col._backend.get_empty_cards()
+    assert len(rep.notes) == 1
 
 
 def test_gendeck():

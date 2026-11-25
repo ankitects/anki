@@ -1,4 +1,7 @@
-#!/bin/bash
+#!/usr/bin/env bash
+#
+# Builds the macOS anki-audio wheel. mpv, lame and all their libraries are
+# built from source (see macos/)
 
 set -e
 
@@ -10,25 +13,23 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUTPUT_DIR="$SCRIPT_DIR/../../out/extracted"
 
-brew install dylibbundler
-brew install lame
-if [ "$(brew list --full-name | grep ankitects/audio/mpv)" = "" ]; then
-    brew uninstall mpv || true
-    brew tap-new ankitects/audio || true
-    cp "$SCRIPT_DIR/mpv.rb" /opt/homebrew/Library/Taps/ankitects/homebrew-audio/Formula/
-    brew install ankitects/audio/mpv
+brew install meson ninja cmake pkgconf nasm autoconf automake libtool dylibbundler
+
+# FFmpeg's Metal filters need the Metal compiler, which newer Xcode versions
+# ship as a separate download.
+if ! xcrun -sdk macosx metal -v >/dev/null 2>&1; then
+    xcodebuild -downloadComponent MetalToolchain
 fi
 
-rm -rf "$OUTPUT_DIR/mpv"
-mkdir -p "$OUTPUT_DIR/mpv"
-pushd "$OUTPUT_DIR/mpv"
-mkdir libs
-cp /opt/homebrew/bin/mpv .
-dylibbundler -x mpv -d libs -p @executable_path/libs/ -b
-popd
+"$SCRIPT_DIR/macos/build-deps.sh"
+"$SCRIPT_DIR/macos/bundle.sh"
+"$SCRIPT_DIR/macos/check-binaries.sh" "$OUTPUT_DIR/mpv" "$OUTPUT_DIR/lame"
 
-rm -rf "$OUTPUT_DIR/lame"
-mkdir -p "$OUTPUT_DIR/lame"
-cp /opt/homebrew/bin/lame "$OUTPUT_DIR/lame/" && chmod u+w "$OUTPUT_DIR/lame/lame"
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+    find "$OUTPUT_DIR/mpv/libs" -name "*.dylib" -exec \
+        codesign --sign "$SIGN_IDENTITY" --force --options runtime --timestamp {} \;
+    codesign --sign "$SIGN_IDENTITY" --force --options runtime --timestamp "$OUTPUT_DIR/mpv/mpv"
+    codesign --sign "$SIGN_IDENTITY" --force --options runtime --timestamp "$OUTPUT_DIR/lame/lame"
+fi
 
 ./ninja audio_wheel

@@ -1,11 +1,8 @@
-/* Copyright: Ankitects Pty Ltd and contributors
+/* Copyright: Anki Software, LLC and contributors
  * License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html */
 @use "vars";
 @use "sass:color";
 @use "./elevation" as *;
-
-@import "bootstrap/scss/functions";
-@import "bootstrap/scss/variables";
 
 @mixin impressed-shadow($intensity) {
     box-shadow: inset 0 calc(var(--buttons-size, 10px) / 15)
@@ -97,7 +94,7 @@
             cursor: not-allowed;
             color: var(--fg-disabled);
             box-shadow: none !important;
-            background-color: var(--button-gradient-end);
+            background: var(--button-gradient-end);
             border-bottom-color: var(--border-subtle);
         }
     }

@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use std::collections::HashMap;
@@ -21,8 +21,10 @@ use crate::revlog::RevlogEntry;
 use crate::scheduler::answering::get_fuzz_seed;
 use crate::scheduler::fsrs::params::reviews_for_fsrs;
 use crate::scheduler::fsrs::params::Params;
+use crate::scheduler::states::fuzz::minimum_review_fuzz_interval;
 use crate::scheduler::states::fuzz::with_review_fuzz;
 use crate::search::Negated;
+use crate::search::Node;
 use crate::search::SearchNode;
 use crate::search::StateKind;
 
@@ -44,7 +46,7 @@ pub(crate) fn get_decay_from_params(params: &[f32]) -> f32 {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct UpdateMemoryStateRequest {
     pub params: Params,
     pub preset_desired_retention: f32,
@@ -56,7 +58,7 @@ pub(crate) struct UpdateMemoryStateRequest {
 
 pub(crate) struct UpdateMemoryStateEntry {
     pub req: Option<UpdateMemoryStateRequest>,
-    pub search: SearchNode,
+    pub search: Node,
     pub ignore_before: TimestampMillis,
 }
 
@@ -90,13 +92,12 @@ impl Collection {
             ignore_before,
         } in entries
         {
-            let search =
-                SearchBuilder::all([search.into(), SearchNode::State(StateKind::New).negated()]);
+            let search = SearchBuilder::all([search, SearchNode::State(StateKind::New).negated()]);
             let revlog = self.revlog_for_srs(search)?;
 
             let Some(req) = &req else {
                 let items = fsrs_items_for_memory_states(
-                    &FSRS::new(Some(&[]))?,
+                    &FSRS::new(&[])?,
                     revlog,
                     timing.next_day_at,
                     0.9,
@@ -114,7 +115,7 @@ impl Collection {
                 continue;
             };
 
-            let fsrs = FSRS::new(Some(&req.params[..]))?;
+            let fsrs = FSRS::new(&req.params[..])?;
             let last_revlog_info = req.reschedule.then(|| get_last_revlog_info(&revlog));
 
             let items = fsrs_items_for_memory_states(
@@ -193,18 +194,7 @@ impl Collection {
                     // reschedule it
                     let days_elapsed = timing.next_day_at.elapsed_days_since(*last_review) as i32;
                     let original_interval = card.interval;
-                    let min_interval = |interval: u32| {
-                        let previous_interval = last_info.previous_interval.unwrap_or(0);
-                        if interval > previous_interval {
-                            // interval grew; don't allow fuzzed interval to
-                            // be less than previous+1
-                            previous_interval + 1
-                        } else {
-                            // interval shrunk; don't restrict negative fuzz
-                            0
-                        }
-                        .max(1)
-                    };
+                    let previous_interval = last_info.previous_interval.unwrap_or(0);
                     let interval = fsrs.next_interval(
                         Some(
                             card.memory_state
@@ -215,12 +205,15 @@ impl Collection {
                             .expect("We set it before this function is called"),
                         0,
                     );
+                    let min_interval =
+                        minimum_review_fuzz_interval(interval, previous_interval, req.max_interval)
+                            .max(1);
                     card.interval = rescheduler
                         .as_mut()
                         .and_then(|r| {
                             r.find_interval(
                                 interval,
-                                min_interval(interval as u32),
+                                min_interval,
                                 req.max_interval,
                                 days_elapsed as u32,
                                 deckconfig_id,
@@ -231,7 +224,7 @@ impl Collection {
                             with_review_fuzz(
                                 card.get_fuzz_factor(true),
                                 interval,
-                                min_interval(interval as u32),
+                                min_interval,
                                 req.max_interval,
                             )
                         });
@@ -374,7 +367,7 @@ impl Collection {
         let historical_retention = config.inner.historical_retention;
         let params = config.fsrs_params();
         let decay = get_decay_from_params(params);
-        let fsrs = FSRS::new(Some(params))?;
+        let fsrs = FSRS::new(params)?;
         let revlog = self.revlog_for_srs(SearchNode::CardIds(card.id.to_string()))?;
         let item = fsrs_item_for_memory_state(
             &fsrs,
@@ -397,6 +390,18 @@ impl Collection {
                 decay,
             })
         }
+    }
+
+    // Used for extra-ordinary circumstances where a memory state is needed but is
+    // not availiable, e.g. the card has been moved to a different deck.
+    // Try to use update_memory_state where you can.
+    pub fn compute_and_update_memory_state(&mut self, card: &mut Card) -> Result<()> {
+        let fsrs_data = self.compute_memory_state(card.id)?;
+        card.memory_state = fsrs_data.state.map(Into::into);
+        card.desired_retention = Some(fsrs_data.desired_retention);
+        card.decay = Some(fsrs_data.decay);
+        self.storage.update_card(card)?;
+        Ok(())
     }
 }
 
@@ -589,7 +594,7 @@ mod tests {
     fn bypassed_learning_is_handled() -> Result<()> {
         // cards without any learning steps due to truncated history still have memory
         // state calculated
-        let fsrs = FSRS::new(Some(&[])).unwrap();
+        let fsrs = FSRS::new(&[]).unwrap();
         let item = fsrs_item_for_memory_state(
             &fsrs,
             vec![
@@ -662,7 +667,7 @@ mod tests {
             reps: 1,
             ..Default::default()
         };
-        card.set_memory_state(&FSRS::new(Some(&[])).unwrap(), None, 0.9)?;
+        card.set_memory_state(&FSRS::new(&[]).unwrap(), None, 0.9)?;
         assert_int_eq(
             card.memory_state,
             Some(
@@ -677,25 +682,101 @@ mod tests {
     }
 
     mod update_memory_state {
+        use std::collections::HashMap;
+
+        use anki_proto::scheduler::bury_or_suspend_cards_request::Mode;
+        use fsrs::DEFAULT_PARAMETERS;
+
         use super::*;
+        use crate::card::FsrsMemoryState;
+        use crate::revlog::RevlogReviewKind;
+
+        fn update_memory_state_with_card(
+            col: &mut Collection,
+            card_id: CardId,
+            reschedule: bool,
+        ) -> Result<()> {
+            let req = UpdateMemoryStateRequest {
+                params: DEFAULT_PARAMETERS.to_vec(),
+                preset_desired_retention: 0.9,
+                historical_retention: 0.9,
+                max_interval: 36500,
+                reschedule,
+                deck_desired_retention: HashMap::new(),
+            };
+            let entry = UpdateMemoryStateEntry {
+                req: Some(req),
+                search: Node::Search(SearchNode::CardIds(card_id.to_string())),
+                ignore_before: TimestampMillis(0),
+            };
+            col.transact(Op::UpdateDeckConfig, |col| {
+                col.update_memory_state(vec![entry])?;
+                Ok(())
+            })?;
+            Ok(())
+        }
+
+        fn create_review_card_with_revlog(
+            col: &mut Collection,
+            days_ago: i64,
+            interval: u32,
+            last_interval: Option<u32>,
+            now: Option<TimestampSecs>,
+        ) -> Result<CardId> {
+            let last_interval = last_interval.unwrap_or(interval);
+            let now = now.unwrap_or_else(TimestampSecs::now);
+            let nt = col.get_notetype_by_name("Basic")?.unwrap();
+            let mut note = nt.new_note();
+            col.add_note(&mut note, DeckId(1))?;
+            let card_id = col.storage.card_ids_of_notes(&[note.id]).unwrap()[0];
+            let mut card = col.storage.get_card(card_id)?.unwrap();
+            card.ctype = CardType::Review;
+            card.queue = CardQueue::Review;
+            card.interval = interval;
+            card.due = interval as i32;
+            card.reps = 1;
+            card.last_review_time = Some(now.adding_secs(-(days_ago * 86400)));
+            col.storage.update_card(&card)?;
+
+            let rev = RevlogEntry {
+                id: card.last_review_time.unwrap().as_millis().into(),
+                cid: card_id,
+                usn: Usn(0),
+                button_chosen: 3,
+                interval: interval as i32,
+                last_interval: last_interval as i32,
+                ease_factor: 2500,
+                taken_millis: 0,
+                review_kind: RevlogReviewKind::Review,
+            };
+            col.storage.add_revlog_entry(&rev, true)?;
+            Ok(card_id)
+        }
+
+        fn update_memory_state_for_card(
+            col: &mut Collection,
+            card_id: CardId,
+            req: Option<UpdateMemoryStateRequest>,
+        ) -> Result<()> {
+            let entry = UpdateMemoryStateEntry {
+                req,
+                search: Node::Search(SearchNode::CardIds(card_id.to_string())),
+                ignore_before: TimestampMillis(0),
+            };
+            col.transact(Op::UpdateDeckConfig, |col| {
+                col.update_memory_state(vec![entry]).unwrap();
+                Ok(())
+            })
+            .unwrap();
+            Ok(())
+        }
 
         #[test]
         fn no_req_clears_fsrs_data() -> Result<()> {
             let mut col = Collection::new();
-            let nt = col.get_notetype_by_name("Basic")?.unwrap();
-            let mut note1 = nt.new_note();
-            col.add_note(&mut note1, DeckId(1))?;
-            let mut card = col
-                .storage
-                .all_cards_of_note(note1.id)?
-                .into_iter()
-                .next()
-                .unwrap();
-            let card_id = card.id;
-            // Make the card not new
-            card.ctype = CardType::Review;
-            card.interval = 1;
-            // Set FSRS parameters
+            let card_id = create_review_card_with_revlog(&mut col, 1, 1, None, None)?;
+            let mut card = col.storage.get_card(card_id)?.unwrap();
+
             card.memory_state = Some(FsrsMemoryState {
                 stability: 1.0,
                 difficulty: 1.0,
@@ -705,26 +786,378 @@ mod tests {
 
             col.storage.update_card(&card)?;
 
-            // Add a revlog entry so the card is found within update_memory_state
-            let mut rev = revlog(RevlogReviewKind::Review, 1);
-            rev.cid = card_id;
-            col.storage.add_revlog_entry(&rev, false)?;
-
             let entry = UpdateMemoryStateEntry {
                 req: None,
-                search: SearchNode::WholeCollection,
+                search: Node::Search(SearchNode::WholeCollection),
                 ignore_before: TimestampMillis(0),
             };
             col.transact(Op::UpdateDeckConfig, |col| {
-                col.update_memory_state(vec![entry]).unwrap();
+                col.update_memory_state(vec![entry])?;
                 Ok(())
-            })
-            .unwrap();
+            })?;
 
             let card = col.storage.get_card(card_id)?.unwrap();
             assert_eq!(card.memory_state, None);
             assert_eq!(card.desired_retention, None);
             assert_eq!(card.decay, None);
+
+            Ok(())
+        }
+
+        #[test]
+        fn suspended_card_not_rescheduled() -> Result<()> {
+            let mut col = Collection::new();
+            let nt = col.get_notetype_by_name("Basic")?.unwrap();
+            let mut note1 = nt.new_note();
+            col.add_note(&mut note1, DeckId(1))?;
+            let card = col
+                .storage
+                .all_cards_of_note(note1.id)?
+                .into_iter()
+                .next()
+                .unwrap();
+
+            let card_id = card.id;
+            col.grade_now(&[card_id], 3)?;
+
+            let req = Some(UpdateMemoryStateRequest {
+                params: vec![],
+                preset_desired_retention: 0.9,
+                historical_retention: 0.9,
+                max_interval: 365,
+                reschedule: true,
+                deck_desired_retention: HashMap::new(),
+            });
+
+            update_memory_state_for_card(&mut col, card_id, req.clone())?;
+
+            let mut card = col.storage.get_card(card_id)?.unwrap();
+            card.interval = 910;
+            card.due = 910;
+            col.storage.update_card(&card)?;
+
+            assert_eq!(card.queue, CardQueue::Review);
+            assert_eq!(card.ctype, CardType::Review);
+            assert!(card.memory_state.is_some());
+
+            update_memory_state_for_card(&mut col, card_id, req.clone())?;
+            let mut before_card = col.storage.get_card(card_id)?.unwrap();
+
+            assert_ne!(before_card.interval, 910);
+            assert_ne!(before_card.due, 910);
+
+            before_card.interval = 909;
+            before_card.due = 909;
+            before_card.clear_fsrs_data();
+            col.storage.update_card(&before_card)?;
+            // One revlog entry for the initial grade, and one for the two reschedules
+            assert_eq!(col.get_review_logs(card_id)?.entries.len(), 3);
+
+            col.bury_or_suspend_cards(&[card_id], Mode::Suspend)?;
+
+            update_memory_state_for_card(&mut col, card_id, req)?;
+
+            let suspend_updated_card = col.storage.get_card(card_id)?.unwrap();
+            assert_eq!(suspend_updated_card.queue, CardQueue::Suspended);
+            assert_eq!(suspend_updated_card.interval, before_card.interval);
+            assert_eq!(suspend_updated_card.due, before_card.due);
+            assert!(suspend_updated_card.memory_state.is_some());
+
+            // Suspended card does not get an extra review log
+            assert_eq!(col.get_review_logs(card_id)?.entries.len(), 3);
+
+            Ok(())
+        }
+
+        #[test]
+        fn rescheduled_card_doesnt_fuzz_backwards() -> Result<()> {
+            let mut col = Collection::new();
+            // Works without this but good as a precaution
+            col.set_config_bool(BoolKey::LoadBalancerEnabled, false, false)?;
+
+            let phony_ivl = 4;
+            let normal = create_review_card_with_revlog(
+                &mut col,
+                phony_ivl as i64,
+                phony_ivl,
+                Some(0),
+                None,
+            )?;
+            update_memory_state_with_card(&mut col, normal, true)?;
+            let raw_ivl = col.storage.get_card(normal)?.unwrap().interval;
+
+            let mut interval_with_previous_of = |previous_interval: u32| -> Result<u32> {
+                let card_id = create_review_card_with_revlog(
+                    &mut col,
+                    phony_ivl as i64,
+                    phony_ivl,
+                    Some(previous_interval),
+                    None,
+                )?;
+
+                update_memory_state_with_card(&mut col, card_id, true)?;
+                let card = col.storage.get_card(card_id)?.unwrap();
+                Ok(card.interval)
+            };
+
+            assert_eq!(interval_with_previous_of(raw_ivl + 1)?, raw_ivl + 1);
+            assert_eq!(interval_with_previous_of(raw_ivl * 2 + 10)?, raw_ivl);
+            Ok(())
+        }
+
+        #[test]
+        fn reschedule_updates_interval_and_due_coherently() -> Result<()> {
+            let mut col = Collection::new();
+            let card_id = create_review_card_with_revlog(&mut col, 4, 10, None, None)?;
+
+            let before = col.storage.get_card(card_id)?.unwrap();
+            update_memory_state_with_card(&mut col, card_id, true)?;
+
+            let after = col.storage.get_card(card_id)?.unwrap();
+            assert!(after.memory_state.is_some());
+            assert!(after.interval > 0);
+            assert!(after.interval >= before.interval);
+            let last_review = before.last_review_time.unwrap();
+            let timing = col.timing_today()?;
+            let elapsed = timing.next_day_at.elapsed_days_since(last_review) as i32;
+            assert_eq!(
+                after.due,
+                (timing.days_elapsed as i32) + after.interval as i32 - elapsed
+            );
+            Ok(())
+        }
+
+        #[test]
+        fn reschedule_batching_matches_update_one_card_at_a_time() -> Result<()> {
+            use rand::RngExt;
+
+            let mut batch_col = Collection::new();
+            let mut single_col = Collection::new();
+
+            batch_col.set_config_bool(BoolKey::LoadBalancerEnabled, false, false)?;
+
+            let mut rng: rand::rngs::StdRng = rand::SeedableRng::seed_from_u64(42);
+
+            let rand_card = |_i| {
+                let days_ago = rng.random_range(1..=30);
+                let interval = rng.random_range(1..=365);
+                (days_ago, interval)
+            };
+
+            let cards = (0..10_000).map(rand_card).collect::<Vec<_>>();
+
+            let now = TimestampSecs::now();
+
+            let batch_ids = cards
+                .iter()
+                .map(|(days_ago, interval)| {
+                    create_review_card_with_revlog(
+                        &mut batch_col,
+                        *days_ago,
+                        *interval,
+                        None,
+                        Some(now),
+                    )
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let single_ids = cards
+                .iter()
+                .map(|(days_ago, interval)| {
+                    create_review_card_with_revlog(
+                        &mut single_col,
+                        *days_ago,
+                        *interval,
+                        None,
+                        Some(now),
+                    )
+                })
+                .collect::<Result<Vec<_>>>()?;
+
+            let batch_req = UpdateMemoryStateRequest {
+                params: DEFAULT_PARAMETERS.to_vec(),
+                preset_desired_retention: 0.9,
+                historical_retention: 0.9,
+                max_interval: 36500,
+                reschedule: true,
+                deck_desired_retention: HashMap::new(),
+            };
+            let batch_entry = UpdateMemoryStateEntry {
+                req: Some(batch_req),
+                search: Node::Search(SearchNode::CardIds(
+                    batch_ids.iter().map(|id| id.to_string()).join(","),
+                )),
+                ignore_before: TimestampMillis(0),
+            };
+
+            batch_col.transact(Op::UpdateDeckConfig, |col| {
+                col.update_memory_state(vec![batch_entry])
+            })?;
+
+            for card_id in &single_ids {
+                update_memory_state_with_card(&mut single_col, *card_id, true)?;
+            }
+
+            let batch_cards = batch_col.storage.get_all_cards();
+            let single_cards = single_col.storage.get_all_cards();
+
+            let mut interval_differences = vec![];
+            let mut memory_state_differences = vec![];
+            let mut due_differences = vec![];
+
+            for (batch_card, single_card) in batch_cards.iter().zip(single_cards.iter()) {
+                // Check that the cards have the same memory state values
+                if batch_card.memory_state != single_card.memory_state {
+                    memory_state_differences.push(batch_card.id);
+                }
+                if batch_card.interval != single_card.interval {
+                    interval_differences.push(batch_card.id);
+                }
+                if batch_card.due != single_card.due {
+                    due_differences.push(batch_card.id);
+                }
+                assert!(batch_card.memory_state.is_some());
+                assert!(single_card.memory_state.is_some());
+            }
+
+            assert!(
+                interval_differences.is_empty(),
+                "Interval differences found for {} cards: {:?}",
+                interval_differences.len(),
+                interval_differences
+            );
+            assert!(
+                memory_state_differences.is_empty(),
+                "Memory state differences found for {} cards: {:?}",
+                memory_state_differences.len(),
+                memory_state_differences
+            );
+            assert!(
+                due_differences.is_empty(),
+                "Due differences found for {} cards: {:?}",
+                due_differences.len(),
+                due_differences
+            );
+
+            Ok(())
+        }
+
+        #[test]
+        fn reschedule_creates_one_rescheduled_review_log_entry() -> Result<()> {
+            let mut col = Collection::new();
+            let last_interval = 12;
+            let card_id = create_review_card_with_revlog(&mut col, 5, last_interval, None, None)?;
+
+            update_memory_state_with_card(&mut col, card_id, true)?;
+
+            let log = col
+                .storage
+                .get_all_revlog_entries_in_card_order()?
+                .into_iter()
+                .filter(|entry| {
+                    entry.cid == card_id && entry.review_kind == RevlogReviewKind::Rescheduled
+                })
+                .collect_vec();
+            assert_eq!(log.len(), 1);
+            assert_eq!(log[0].last_interval, last_interval as i32);
+            assert_eq!(
+                log[0].interval,
+                col.storage.get_card(card_id)?.unwrap().interval as i32
+            );
+            Ok(())
+        }
+
+        #[test]
+        fn reschedule_false_leaves_scheduling_fields_and_log_unchanged() -> Result<()> {
+            let mut col = Collection::new();
+            let card_id = create_review_card_with_revlog(&mut col, 4, 9, None, None)?;
+            let before = col.storage.get_card(card_id)?.unwrap();
+            let before_log_len = col.storage.get_all_revlog_entries_in_card_order()?.len();
+            assert!(before.memory_state.is_none());
+
+            update_memory_state_with_card(&mut col, card_id, false)?;
+
+            let after = col.storage.get_card(card_id)?.unwrap();
+            assert_eq!(after.interval, before.interval);
+            assert_eq!(after.due, before.due);
+            assert_eq!(
+                col.storage.get_all_revlog_entries_in_card_order()?.len(),
+                before_log_len
+            );
+            assert!(after.memory_state.is_some());
+            Ok(())
+        }
+
+        #[test]
+        fn learning_cards_not_rescheduled() -> Result<()> {
+            let mut col = Collection::new();
+
+            for card_type in [CardType::Learn, CardType::Relearn] {
+                let card_id = create_review_card_with_revlog(&mut col, 4, 10, None, None)?;
+                let mut before = col.storage.get_card(card_id)?.unwrap();
+                before.ctype = card_type;
+                before.queue = CardQueue::Learn;
+                before.interval = 10000;
+                before.due = 123456;
+                col.storage.update_card(&before)?;
+
+                let before_log_len = col.get_review_logs(card_id)?.entries.len();
+
+                update_memory_state_with_card(&mut col, card_id, true)?;
+
+                let after = col.storage.get_card(card_id)?.unwrap();
+                assert_eq!(after.ctype, card_type);
+                assert_eq!(after.interval, before.interval);
+                assert_eq!(after.due, before.due);
+                assert!(after.memory_state.is_some());
+                assert_eq!(col.get_review_logs(card_id)?.entries.len(), before_log_len);
+            }
+
+            Ok(())
+        }
+
+        #[test]
+        fn reset_revlog_leaves_card_unchanged_and_clears_memory_state() -> Result<()> {
+            let mut col = Collection::new();
+            let card_id = create_review_card_with_revlog(&mut col, 4, 10, None, None)?;
+
+            update_memory_state_with_card(&mut col, card_id, true)?;
+
+            let before = col.storage.get_card(card_id)?.unwrap();
+            let before_log_len = col.get_review_logs(card_id)?.entries.len();
+
+            assert!(before.memory_state.is_some());
+
+            let reset = RevlogEntry {
+                id: before
+                    .last_review_time
+                    .unwrap()
+                    .as_millis()
+                    .0
+                    .saturating_add(1)
+                    .into(),
+                cid: card_id,
+                usn: Usn(0),
+                button_chosen: 0,
+                interval: 0,
+                last_interval: before.interval as i32,
+                ease_factor: 0,
+                taken_millis: 0,
+                review_kind: RevlogReviewKind::Manual,
+            };
+            col.storage.add_revlog_entry(&reset, true)?;
+
+            update_memory_state_with_card(&mut col, card_id, true)?;
+
+            let after = col.storage.get_card(card_id)?.unwrap();
+            assert_eq!(after.interval, before.interval);
+            assert_eq!(after.due, before.due);
+            assert_eq!(after.memory_state, None);
+            assert_eq!(after.desired_retention, Some(0.9));
+            assert!(after.decay.is_some());
+            assert_eq!(
+                col.get_review_logs(card_id)?.entries.len(),
+                before_log_len + 1
+            );
 
             Ok(())
         }

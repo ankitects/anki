@@ -1,14 +1,14 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 syntax = "proto3";
 
-option java_multiple_files = true;
-
 package anki.config;
 
-import "anki/generic.proto";
 import "anki/collection.proto";
+import "anki/generic.proto";
+
+option java_multiple_files = true;
 
 service ConfigService {
   rpc GetConfigJson(generic.String) returns (generic.Json);
@@ -64,6 +64,12 @@ message ConfigKey {
     DEFAULT_SEARCH_TEXT = 2;
     CARD_STATE_CUSTOMIZER = 3;
   }
+}
+
+enum ExperimentalFeatureFlag {
+  TEST_FLAG = 0;
+  SVELTE_EDITOR = 1;
+  SVELTE_REVIEWER = 2;
 }
 
 message GetConfigBoolRequest {

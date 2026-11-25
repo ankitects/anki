@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use crate::prelude::*;
@@ -16,6 +16,10 @@ impl CollectionTimestamps {
 
     pub fn schema_changed_since_sync(&self) -> bool {
         self.schema_change > self.last_sync
+    }
+
+    pub fn never_synced(&self) -> bool {
+        self.last_sync.0 == 0
     }
 }
 

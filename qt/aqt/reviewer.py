@@ -1,4 +1,4 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 from __future__ import annotations
@@ -155,6 +155,7 @@ class Reviewer:
         self._answeredIds: list[CardId] = []
         self._recordedAudio: str | None = None
         self._combining: bool = True
+        self._ignore_case: bool = False
         self.typeCorrect: str | None = None  # web init happens before this is set
         self.state: Literal["question", "answer", "transition"] | None = None
         self._refresh_needed: RefreshNeeded | None = None
@@ -346,8 +347,6 @@ class Reviewer:
             self.revHtml(),
             css=["css/reviewer.css"],
             js=[
-                "js/mathjax.js",
-                "js/vendor/mathjax/tex-chtml-full.js",
                 "js/reviewer.js",
             ],
             context=self,
@@ -686,6 +685,9 @@ class Reviewer:
             play_clicked_audio(url, self.card)
         elif url.startswith("updateToolbar"):
             self.mw.toolbarWeb.update_background_image()
+        elif url == "repaintNeeded":
+            # Ensure stale frames showing previous or corrupt content are not displayed (#3668)
+            self.web.update()
         elif url == "statesMutated":
             self._states_mutated = True
         else:
@@ -704,20 +706,24 @@ class Reviewer:
 
     def typeAnsQuestionFilter(self, buf: str) -> str:
         self._combining = True
+        self._ignore_case = False
         self.typeCorrect = None
         clozeIdx = None
         m = re.search(self.typeAnsPat, buf)
         if not m:
             return buf
         fld = m.group(1)
-        # if it's a cloze, extract data
-        if fld.startswith("cloze:"):
-            # get field and cloze position
-            clozeIdx = self.card.ord + 1
-            fld = fld.split(":")[1]
-        if fld.startswith("nc:"):
-            self._combining = False
-            fld = fld.split(":")[1]
+        # strip any modifiers preceding the field name (field names can't
+        # contain a colon, so anything before the last one is a modifier)
+        modifiers, _, fld = fld.rpartition(":")
+        for modifier in modifiers.split(":"):
+            if modifier == "cloze":
+                # get cloze position
+                clozeIdx = self.card.ord + 1
+            elif modifier == "nc":
+                self._combining = False
+            elif modifier == "ci":
+                self._ignore_case = True
         # loop through fields for a match
         for f in self.card.note_type()["flds"]:
             if f["name"] == fld:
@@ -764,7 +770,9 @@ class Reviewer:
             (initial_expected, initial_provided), type_pattern
         )
 
-        output = self.mw.col.compare_answer(expected, provided, self._combining)
+        output = self.mw.col.compare_answer(
+            expected, provided, self._combining, self._ignore_case
+        )
         output = gui_hooks.reviewer_will_render_compared_answer(
             output,
             initial_expected,
@@ -1064,7 +1072,6 @@ timerStopped = false;
             if len(row) == 2:
                 subm = m.addMenu(row[0])
                 self._addMenuItems(subm, row[1])
-                qtMenuShortcutWorkaround(subm)
                 continue
             if len(row) == 4:
                 label, scut, func, opts = row
@@ -1172,7 +1179,7 @@ timerStopped = false;
 
     def on_create_copy(self) -> None:
         if self.card:
-            aqt.dialogs.open("AddCards", self.mw).set_note(
+            self.mw._open_new_or_legacy_dialog("AddCards").set_note(
                 self.card.note(), self.card.current_deck_id()
             )
 

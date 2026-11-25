@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 //! Check the .ftl files at build time to ensure we don't get runtime load
@@ -12,8 +12,10 @@ use super::gather::TranslationsByLang;
 
 pub fn check(lang_map: &TranslationsByLang) {
     for (lang, files_map) in lang_map {
-        for (fname, content) in files_map {
-            check_content(lang, fname, content);
+        for (fname, repos) in files_map {
+            for content in repos.values() {
+                check_content(lang, fname, content);
+            }
         }
     }
 }

@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use std::collections::HashMap;
@@ -7,10 +7,11 @@ use std::ops::Deref;
 
 use itertools::Itertools;
 use rand::rngs::StdRng;
-use rand::Rng;
+use rand::RngExt;
 use rand::SeedableRng;
 
 use super::Notetype;
+use super::SPECIAL_FIELDS;
 use crate::cloze::cloze_number_in_fields;
 use crate::notetype::NotetypeKind;
 use crate::prelude::*;
@@ -122,9 +123,19 @@ impl<N: Deref<Target = Notetype>> CardGenContext<N> {
         extracted: &ExtractedCardInfo,
     ) -> Vec<CardToGenerate> {
         let mut nonempty_fields = note.nonempty_fields(&self.notetype.fields);
-        // Include Tags as a nonempty field when note has tags to render {{#Tags}}
-        if !note.tags.is_empty() {
-            nonempty_fields.insert("Tags");
+        let note_field_names: HashSet<_> = self
+            .notetype
+            .fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect();
+        for special_field in SPECIAL_FIELDS.iter().copied() {
+            if !note_field_names.contains(special_field)
+                && special_field != "FrontSide"
+                && (special_field != "Tags" || !note.tags.is_empty())
+            {
+                nonempty_fields.insert(special_field);
+            }
         }
 
         self.cards
@@ -286,7 +297,7 @@ impl Collection {
         cache: &mut CardGenCache,
     ) -> Result<()> {
         for c in cards {
-            let (did, dcid) = self.deck_for_adding(c.did.or(target_deck_id))?;
+            let (did, dcid) = self.deck_for_adding(target_deck_id, c.did)?;
             let due = if let Some(due) = c.due {
                 // use existing due number if provided
                 due
@@ -330,10 +341,14 @@ impl Collection {
         }
     }
 
-    /// If deck ID does not exist or points to a filtered deck, fall back on
-    /// default.
-    fn deck_for_adding(&mut self, did: Option<DeckId>) -> Result<(DeckId, DeckConfigId)> {
-        if let Some(did) = did {
+    /// If deck ID or overriding deck id both don't exist or point to filtered
+    /// decks, fall back on default.
+    fn deck_for_adding(
+        &mut self,
+        did: Option<DeckId>,
+        did_override: Option<DeckId>,
+    ) -> Result<(DeckId, DeckConfigId)> {
+        for did in did_override.into_iter().chain(did) {
             if let Some(deck) = self.deck_conf_if_normal(did)? {
                 return Ok(deck);
             }
@@ -463,6 +478,41 @@ mod test {
         assert_eq!(cards[0].ord, 0);
     }
 
+    /// Tests if FrontSide is considered empty on the front side.
+    #[test]
+    fn new_cards_required_normal_frontside_empty() {
+        let mut col = CollectionBuilder::default().build().unwrap();
+        let arc_note_type = col.get_notetype_by_name("Basic").unwrap().unwrap();
+        let mut note_type = (*arc_note_type).clone();
+        note_type.templates[0].config.q_format =
+            "{{#FrontSide}}{{Front}}{{/FrontSide}}".to_string();
+        let mut note = note_type.new_note();
+        let context = CardGenContext::new(&note_type, None, Usn(-1));
+        note.set_field(0, "Hello").unwrap();
+
+        let cards = context.new_cards_required(&note, &[], false);
+        assert!(cards.is_empty());
+    }
+
+    /// Tests if a note field takes precedence over a special field with the
+    /// same name.
+    #[test]
+    fn new_cards_required_normal_special_field_collision() {
+        let mut col = CollectionBuilder::default().build().unwrap();
+        let arc_note_type = col.get_notetype_by_name("Basic").unwrap().unwrap();
+        let mut note_type = (*arc_note_type).clone();
+        note_type.fields[1].name = "Deck".to_string();
+        note_type.templates[0].config.q_format = "{{#Deck}}{{Front}}{{/Deck}}".to_string();
+        let mut note = note_type.new_note();
+        note.set_field(0, "Hello").unwrap();
+        let context = CardGenContext::new(&note_type, None, Usn(-1));
+
+        assert!(context.new_cards_required(&note, &[], false).is_empty());
+
+        note.set_field(1, "Custom deck").unwrap();
+        assert_eq!(context.new_cards_required(&note, &[], false).len(), 1);
+    }
+
     /// Tests if card generation skips ordinals that already exist(duplication)
     #[test]
     fn new_cards_required_skip_existing_cards() {
@@ -488,5 +538,33 @@ mod test {
 
         assert_eq!(cards.len(), 1);
         assert_eq!(cards[0].ord, 1);
+    }
+
+    #[test]
+    fn deck_for_adding_falls_back() {
+        let mut col = CollectionBuilder::default().build().unwrap();
+
+        let mut normal = Deck::new_normal();
+        col.add_or_update_deck(&mut normal).unwrap();
+        let normal_c = col.deck_conf_if_normal(normal.id).unwrap().unwrap();
+        let normal = Some(normal.id);
+
+        let mut filtered = Deck::new_filtered();
+        col.add_or_update_deck(&mut filtered).unwrap();
+        let filtered = Some(filtered.id);
+
+        let unknown = Some(DeckId(0));
+        let default_c = col.deck_conf_if_normal(DeckId(1)).unwrap().unwrap();
+
+        assert_eq!(col.deck_for_adding(normal, filtered).unwrap(), normal_c);
+        assert_eq!(col.deck_for_adding(normal, unknown).unwrap(), normal_c);
+        assert_eq!(col.deck_for_adding(normal, None).unwrap(), normal_c);
+        assert_eq!(col.deck_for_adding(filtered, normal).unwrap(), normal_c);
+        assert_eq!(col.deck_for_adding(filtered, unknown).unwrap(), default_c);
+        assert_eq!(col.deck_for_adding(filtered, None).unwrap(), default_c);
+        assert_eq!(col.deck_for_adding(None, normal).unwrap(), normal_c);
+        assert_eq!(col.deck_for_adding(None, filtered).unwrap(), default_c);
+        assert_eq!(col.deck_for_adding(None, unknown).unwrap(), default_c);
+        assert_eq!(col.deck_for_adding(None, None).unwrap(), default_c);
     }
 }

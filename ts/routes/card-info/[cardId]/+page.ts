@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 import { cardStats } from "@generated/backend";
 
@@ -12,7 +12,8 @@ function optionalBigInt(x: any): bigint | null {
     }
 }
 
-export const load = (async ({ params }) => {
+export const load = (async ({ params, depends }) => {
+    depends("anki:card-info");
     const cid = optionalBigInt(params.cardId);
     const info = cid !== null ? await cardStats({ cid }) : null;
     return { info };

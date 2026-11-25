@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 mod builder;
@@ -39,6 +39,8 @@ pub(crate) struct CardQueues {
     /// user returns from editing a review card.
     current_learning_cutoff: TimestampSecs,
     pub(crate) load_balancer: Option<LoadBalancer>,
+    pub(crate) fsrs_enabled: bool,
+    pub(crate) fsrs_short_term_with_steps: bool,
 }
 
 #[derive(Debug, Copy, Clone)]
@@ -116,8 +118,7 @@ impl Collection {
                     entry.mtime()
                 );
 
-                // fixme: pass in card instead of id
-                let next_states = self.get_scheduling_states(card.id)?;
+                let (next_states, card) = self.get_scheduling_states_inner(card)?;
 
                 Ok(QueuedCard {
                     context: new_scheduling_context(self, &card)?,
@@ -143,6 +144,8 @@ fn new_scheduling_context(col: &mut Collection, card: &Card) -> Result<Schedulin
             .or_not_found(card.deck_id)?
             .human_name(),
         seed: card.review_seed(),
+        decay: card.decay,
+        desired_retention: card.desired_retention,
     })
 }
 

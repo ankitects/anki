@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 mod adding;
@@ -13,6 +13,7 @@ mod error;
 mod github;
 mod i18n;
 mod import_export;
+mod media;
 mod ops;
 mod sync;
 

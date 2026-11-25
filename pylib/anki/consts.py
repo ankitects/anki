@@ -1,12 +1,14 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 from __future__ import annotations
 
-import sys
+import logging
 from typing import TYPE_CHECKING, Any, NewType
 
 from anki._legacy import DeprecatedNamesMixinForModule
+
+logger = logging.getLogger(__name__)
 
 # whether new cards should be mixed with reviews, or shown first or last
 NEW_CARDS_DISTRIBUTE = 0
@@ -72,7 +74,7 @@ MODEL_CLOZE = 1
 STARTING_FACTOR = 2500
 STARTING_FACTOR_FRACTION = STARTING_FACTOR / 1000
 
-HELP_SITE = "https://docs.ankiweb.net/"
+HELP_SITE = "https://docs.ankiweb.net/manual/"
 
 # Leech actions
 LEECH_SUSPEND = 0
@@ -101,10 +103,7 @@ def _tr(col: anki.collection.Collection | None) -> Any:
     if col:
         return col.tr
     else:
-        print("routine in consts.py should be passed col")
-        import traceback
-
-        traceback.print_stack(file=sys.stdout)
+        logger.warning("routine in consts.py should be passed col", stack_info=True)
         from anki.lang import tr_legacyglobal
 
         return tr_legacyglobal

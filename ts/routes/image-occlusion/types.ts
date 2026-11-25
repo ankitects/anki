@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 export interface Size {
@@ -9,3 +9,9 @@ export interface Size {
 export type ConstructorParams<T> = {
     [P in keyof T]?: T[P];
 };
+
+export interface ToastProps {
+    message: string;
+    type: "success" | "error";
+    timeout?: number;
+}

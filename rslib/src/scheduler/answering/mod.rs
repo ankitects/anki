@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 mod current;
@@ -229,8 +229,14 @@ impl Collection {
     /// Return the next states that will be applied for each answer button.
     pub fn get_scheduling_states(&mut self, cid: CardId) -> Result<SchedulingStates> {
         let card = self.storage.get_card(cid)?.or_not_found(cid)?;
-        let note_id = card.note_id;
+        self.get_scheduling_states_inner(card).map(|r| r.0)
+    }
 
+    pub(crate) fn get_scheduling_states_inner(
+        &mut self,
+        card: Card,
+    ) -> Result<(SchedulingStates, Card)> {
+        let note_id = card.note_id;
         let ctx = self.card_state_updater(card)?;
         let current = ctx.current_card_state();
 
@@ -256,7 +262,7 @@ impl Collection {
         };
 
         let state_ctx = ctx.state_context(load_balancer_ctx);
-        Ok(current.next_states(&state_ctx))
+        Ok((current.next_states(&state_ctx), ctx.into_card()))
     }
 
     /// Describe the next intervals, to display on the answer buttons.
@@ -438,6 +444,24 @@ impl Collection {
         )
     }
 
+    pub fn fsrs_enabled(&self) -> bool {
+        self.state
+            // Card queues are re-built when the deck config is saved so this will be kept up to
+            // date. See: https://github.com/ankitects/anki/blob/acdf486b290bd47d13e2e880fbb1c14773899091/rslib/src/ops.rs#L168-L181
+            .card_queues
+            .as_ref()
+            .map(|q| q.fsrs_enabled)
+            .unwrap_or_else(|| self.get_config_bool(BoolKey::Fsrs))
+    }
+
+    fn fsrs_short_term_with_steps_enabled(&self) -> bool {
+        self.state
+            .card_queues
+            .as_ref()
+            .map(|q| q.fsrs_short_term_with_steps)
+            .unwrap_or_else(|| self.get_config_bool(BoolKey::FsrsShortTermWithStepsEnabled))
+    }
+
     fn card_state_updater(&mut self, mut card: Card) -> Result<CardStateUpdater> {
         let timing = self.timing_today()?;
         let deck = self
@@ -458,10 +482,10 @@ impl Collection {
             .unwrap_or_default();
 
         let desired_retention = home_deck.effective_desired_retention(&config);
-        let fsrs_enabled = self.get_config_bool(BoolKey::Fsrs);
+        let fsrs_enabled = self.fsrs_enabled();
         let fsrs_next_states = if fsrs_enabled {
             let params = config.fsrs_params();
-            let fsrs = FSRS::new(Some(params))?;
+            let fsrs = FSRS::new(params)?;
             card.decay = Some(get_decay_from_params(params));
             if card.memory_state.is_none() && card.ctype != CardType::New {
                 // Card has been moved or imported into an FSRS deck after params were set,
@@ -494,8 +518,7 @@ impl Collection {
             None
         };
         let desired_retention = fsrs_enabled.then_some(desired_retention);
-        let fsrs_short_term_with_steps =
-            self.get_config_bool(BoolKey::FsrsShortTermWithStepsEnabled);
+        let fsrs_short_term_with_steps = self.fsrs_short_term_with_steps_enabled();
         let fsrs_allow_short_term = if fsrs_enabled {
             let params = config.fsrs_params();
             if params.len() >= 19 {
@@ -721,6 +744,36 @@ pub(crate) mod test {
         Ok(())
     }
 
+    #[test]
+    fn get_scheduling_states_inner_fills_missing_fsrs_fields_on_returned_card() -> Result<()> {
+        let mut col = Collection::new();
+        let nt = col.get_notetype_by_name("Basic")?.unwrap();
+        let mut note = nt.new_note();
+        col.add_note(&mut note, DeckId(1))?;
+
+        // Graduate without FSRS so the stored card has no decay/dr.
+        // This could happen if the card is moved between decks in an earlier version.
+        col.answer_easy();
+        let card_id = col.get_first_card().id;
+        let mut stored = col.storage.get_card(card_id)?.unwrap();
+        stored.memory_state = None;
+        col.storage.update_card(&stored)?;
+
+        col.set_config_bool(BoolKey::Fsrs, true, false)?;
+        col.clear_study_queues();
+
+        let input = col.storage.get_card(card_id)?.unwrap();
+        assert!(input.memory_state.is_none());
+
+        let (_, returned) = col.get_scheduling_states_inner(input)?;
+        assert!(returned.memory_state.is_some());
+
+        let stored = col.storage.get_card(card_id)?.unwrap();
+        assert!(stored.memory_state.is_none());
+
+        Ok(())
+    }
+
     // make sure the 'current' state for a card matches the
     // state we applied to it
     #[test]
@@ -856,10 +909,17 @@ pub(crate) mod test {
         }};
     }
 
-    // FIXME: This fails between 3:50-4:00 GMT
     #[test]
     fn new_limited_by_reviews() -> Result<()> {
         let (mut col, cids) = v3_test_collection(4)?;
+        // The final answer schedules a learning card a 10-minute step ahead. Run
+        // shortly before the daily cutoff (e.g. 3:50-4:00 GMT with the default 4am
+        // rollover), that step crosses into the next day and the card is no longer
+        // counted as intraday learning, so the expected counts break. Skip in that
+        // window, as the sibling timing-sensitive tests do.
+        if col.timing_today()?.near_cutoff() {
+            return Ok(());
+        }
         col.set_due_date(&cids[0..2], "0", None)?;
         // set a limit of 3 reviews, which should give us 2 reviews and 1 new card
         let mut conf = col.get_deck_config(DeckConfigId(1), false)?.unwrap();

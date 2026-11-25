@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use std::collections::HashMap;
@@ -735,10 +735,7 @@ pub(in crate::import_export) mod test {
             metadata!(col, format!("#deck:{numeric_deck_2_id}\n")).unwrap_deck_id(),
             numeric_deck_2_id
         );
-        assert_eq!(
-            metadata!(col, format!("#deck:1234\n")).unwrap_deck_name(),
-            "1234"
-        );
+        assert_eq!(metadata!(col, "#deck:1234\n").unwrap_deck_name(), "1234");
     }
 
     #[test]
@@ -763,6 +760,8 @@ pub(in crate::import_export) mod test {
         );
         // pick up from first line
         assert_eq!(metadata!(col, "foo\tbar\n").delimiter(), Delimiter::Tab);
+        // no header and no recognizable delimiter in content → last-resort Space
+        assert_eq!(metadata!(col, "foobar\n").delimiter(), Delimiter::Space);
         // override with provided
         assert_eq!(
             metadata!(col, "#separator: \nfoo\tbar\n", Some(Delimiter::Pipe)).delimiter(),

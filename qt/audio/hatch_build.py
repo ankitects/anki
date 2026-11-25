@@ -1,4 +1,4 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 import os
@@ -44,6 +44,8 @@ class CustomBuildHook(BuildHookInterface):
                 mpv_dir / "vulkan-1.dll",
                 lame_dir / "lame.exe",
                 lame_dir / "lame_enc.dll",
+                lame_dir / "libmp3lame-0.dll",
+                lame_dir / "libiconv-2.dll",
             ]
             lib_files = []
         else:
@@ -54,6 +56,11 @@ class CustomBuildHook(BuildHookInterface):
         dst_dir = Path(self.root) / "anki_audio"
         dst_dir.mkdir(exist_ok=True)
 
+        # Remove libraries left over from an earlier build
+        for stale_dir in (dst_dir / "libs", dst_dir / "lib"):
+            if stale_dir.is_dir():
+                shutil.rmtree(stale_dir)
+
         # Copy main binaries
         for src_file in binary_files:
             if src_file.exists():
@@ -61,8 +68,10 @@ class CustomBuildHook(BuildHookInterface):
 
         # Copy library files (for macOS) - preserve directory structure
         if lib_files:
-            lib_dst_dir = dst_dir / lib_dir.name  # Use same dir name (lib or libs)
-            lib_dst_dir.mkdir(exist_ok=True)
             for lib_file in lib_files:
+                lib_dst_dir = (
+                    dst_dir / lib_file.parent.name
+                )  # Use same dir name (lib or libs)
+                lib_dst_dir.mkdir(exist_ok=True)
                 if lib_file.exists():
                     shutil.copy2(lib_file, lib_dst_dir / lib_file.name)

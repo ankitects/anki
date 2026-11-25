@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use std::env;
@@ -18,7 +18,7 @@ use crate::input::BuildInput;
 use crate::inputs;
 use crate::Build;
 
-// To update, run 'cargo run --bin update_uv'.
+// To update, run 'cargo run --bin update_uv' from the repo root.
 // You'll need to do this when bumping Python versions, as uv bakes in
 // the latest known version.
 // When updating Python version, make sure to update version tag in BuildWheel
@@ -27,38 +27,41 @@ pub fn uv_archive(platform: Platform) -> OnlineArchive {
     match platform {
         Platform::LinuxX64 => {
             OnlineArchive {
-                url: "https://github.com/astral-sh/uv/releases/download/0.11.8/uv-x86_64-unknown-linux-gnu.tar.gz",
-                sha256: "56dd1b66701ecb62fe896abb919444e4b83c5e8645cca953e6ddd496ff8a0feb",
+                url: "https://github.com/astral-sh/uv/releases/download/0.13.7/uv-x86_64-unknown-linux-gnu.tar.gz",
+                sha256: "c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83",
             }
         },
         Platform::LinuxArm => {
             OnlineArchive {
-                url: "https://github.com/astral-sh/uv/releases/download/0.11.8/uv-aarch64-unknown-linux-gnu.tar.gz",
-                sha256: "eee8dd658d20e5ac85fec9c2326b6cbc9d83a1eef09ef07433e58698ac849591",
+                url: "https://github.com/astral-sh/uv/releases/download/0.13.7/uv-aarch64-unknown-linux-gnu.tar.gz",
+                sha256: "71279f8d3c67241e807b9d8db872d1bf541579fb9f08b7d1eb1682196d1e57dc",
             }
+        },
+        Platform::OpenBSDX64 => {
+            panic!("Set UV_BINARY to a native OpenBSDX64 uv executable")
         },
         Platform::MacX64 => {
             OnlineArchive {
-                url: "https://github.com/astral-sh/uv/releases/download/0.11.8/uv-x86_64-apple-darwin.tar.gz",
-                sha256: "c59d73bf34b58bc8e33a11629f7a255c11789fd00f03cd3e68ab2d1603645de9",
+                url: "https://github.com/astral-sh/uv/releases/download/0.13.7/uv-x86_64-apple-darwin.tar.gz",
+                sha256: "20c47e4c1f630b8abaff8c291fa9b9aa300fef92c4fbff95adf198b55287cda7",
             }
         },
         Platform::MacArm => {
             OnlineArchive {
-                url: "https://github.com/astral-sh/uv/releases/download/0.11.8/uv-aarch64-apple-darwin.tar.gz",
-                sha256: "c729adb365114e844dd7f9316313a7ed6443b89bb5681d409eebac78b0bd06c8",
+                url: "https://github.com/astral-sh/uv/releases/download/0.13.7/uv-aarch64-apple-darwin.tar.gz",
+                sha256: "81b811b57e4624df7ed3aac148e0359100d9962f3d9dce00aec533dc2e086731",
             }
         },
         Platform::WindowsX64 => {
             OnlineArchive {
-                url: "https://github.com/astral-sh/uv/releases/download/0.11.8/uv-x86_64-pc-windows-msvc.zip",
-                sha256: "c84629a56e0706b69a47ea35862208af827cb6fbfa1d0ca763c52c67594637e8",
+                url: "https://github.com/astral-sh/uv/releases/download/0.13.7/uv-x86_64-pc-windows-msvc.zip",
+                sha256: "0cdc5b38fe5a8168ed6a25814f5ba43c21d313dd3187314fccb37b7cec46e021",
             }
         },
         Platform::WindowsArm => {
             OnlineArchive {
-                url: "https://github.com/astral-sh/uv/releases/download/0.11.8/uv-aarch64-pc-windows-msvc.zip",
-                sha256: "bb48716e74e4998993f15bc57a55e4d0d73ccbd27a66d7cbed37605f7c67d747",
+                url: "https://github.com/astral-sh/uv/releases/download/0.13.7/uv-aarch64-pc-windows-msvc.zip",
+                sha256: "505d9e65e7692bac3ddf98c66754aa26c5050c409c184af30a881a0a72cc85e3",
             }
         }
     }
@@ -87,29 +90,6 @@ pub fn setup_uv(build: &mut Build, platform: Platform) -> Result<()> {
     };
     build.add_dependency("uv_binary", uv_binary);
 
-    // Our macOS packaging needs access to the x86 binary on ARM.
-    if cfg!(target_arch = "aarch64") {
-        download_and_extract(
-            build,
-            "uv_mac_x86",
-            uv_archive(Platform::MacX64),
-            hashmap! { "bin" => [
-                with_exe("uv")
-            ] },
-        )?;
-    }
-    // Our Linux packaging needs access to the ARM binary on x86
-    if cfg!(target_arch = "x86_64") {
-        download_and_extract(
-            build,
-            "uv_lin_arm",
-            uv_archive(Platform::LinuxArm),
-            hashmap! { "bin" => [
-                with_exe("uv")
-            ] },
-        )?;
-    }
-
     Ok(())
 }
 
@@ -118,7 +98,7 @@ pub struct PythonEnvironment {
     // todo: rename
     pub venv_folder: &'static str,
     pub extra_args: &'static str,
-    pub extra_binary_exports: &'static [&'static str],
+    pub extra_binary_exports: Vec<&'static str>,
 }
 
 impl BuildAction for PythonEnvironment {
@@ -153,14 +133,21 @@ impl BuildAction for PythonEnvironment {
                     read_file(".python-version").expect("No .python-version in cwd");
                 let python_version_str =
                     String::from_utf8(python_version).expect("Invalid UTF-8 in .python-version");
-                python_version_str.trim().to_string()
+                let version = python_version_str.trim();
+                // On Windows ARM64, uv defaults to x64 interpreters
+                // (astral-sh/uv#12906), so request the native build explicitly.
+                if cfg!(all(windows, target_arch = "aarch64")) {
+                    format!("cpython-{version}-windows-aarch64-none")
+                } else {
+                    version.to_string()
+                }
             });
             build.add_variable("python", python);
             build.add_variable("extra_args", self.extra_args);
         }
 
         build.add_outputs_ext("bin", bin_path("python"), true);
-        for binary in self.extra_binary_exports {
+        for binary in &self.extra_binary_exports {
             build.add_outputs_ext(*binary, bin_path(binary), true);
         }
         build.add_output_stamp(format!("{}/.stamp", self.venv_folder));
@@ -172,23 +159,19 @@ impl BuildAction for PythonEnvironment {
 }
 
 pub struct PythonTypecheck {
-    pub folders: &'static [&'static str],
     pub deps: BuildInput,
 }
 
 impl BuildAction for PythonTypecheck {
     fn command(&self) -> &str {
-        "$mypy $folders"
+        "$mypy"
     }
 
     fn files(&mut self, build: &mut impl crate::build::FilesHandle) {
         build.add_inputs("", &self.deps);
         build.add_inputs("mypy", inputs![":pyenv:mypy"]);
         build.add_inputs("", inputs![".mypy.ini"]);
-        build.add_variable("folders", self.folders.join(" "));
-
-        let hash = simple_hash(self.folders);
-        build.add_output_stamp(format!("tests/python_typecheck.{hash}"));
+        build.add_output_stamp("tests/python_typecheck");
     }
 
     fn hide_progress(&self) -> bool {
@@ -272,25 +255,18 @@ impl BuildAction for RuffCheck {
 
 pub struct PythonTest {
     pub folder: &'static str,
-    pub python_path: &'static [&'static str],
     pub deps: BuildInput,
 }
 
 impl BuildAction for PythonTest {
     fn command(&self) -> &str {
-        "$pytest -p no:cacheprovider $folder"
+        "$pytest $folder"
     }
 
     fn files(&mut self, build: &mut impl crate::build::FilesHandle) {
         build.add_inputs("", &self.deps);
         build.add_inputs("pytest", inputs![":pyenv:pytest"]);
         build.add_variable("folder", self.folder);
-        build.add_variable(
-            "pythonpath",
-            self.python_path.join(if cfg!(windows) { ";" } else { ":" }),
-        );
-        build.add_env_var("PYTHONPATH", "$pythonpath");
-        build.add_env_var("ANKI_TEST_MODE", "1");
         let hash = simple_hash(self.folder);
         build.add_output_stamp(format!("tests/python_pytest.{hash}"));
     }
@@ -298,4 +274,56 @@ impl BuildAction for PythonTest {
     fn hide_progress(&self) -> bool {
         true
     }
+}
+
+pub struct Complexipy {
+    pub deps: BuildInput,
+    pub folder: &'static str,
+    pub diff_mode: bool,
+}
+
+impl BuildAction for Complexipy {
+    fn command(&self) -> &str {
+        "$complexipy $folder --suggest-refactors $diff_args"
+    }
+
+    fn files(&mut self, build: &mut impl crate::build::FilesHandle) {
+        build.add_inputs("", &self.deps);
+        build.add_inputs("", inputs![".complexipy.toml"]);
+        build.add_inputs("complexipy", inputs![":pyenv:complexipy"]);
+        build.add_variable("folder", self.folder);
+        let diff_args = if self.diff_mode {
+            "--diff main --max-complexity-allowed 20"
+        } else {
+            ""
+        };
+        build.add_variable("diff_args", diff_args);
+        let hash = simple_hash(self.folder);
+        let kind = if self.diff_mode { "diff" } else { "check" };
+        build.add_output_stamp(format!("tests/complexipy.{kind}.{hash}"));
+    }
+}
+
+pub fn check_complexity(
+    build: &mut Build,
+    group: &str,
+    folder: &'static str,
+    deps: BuildInput,
+) -> Result<()> {
+    build.add_action(
+        format!("complexipy:{group}"),
+        Complexipy {
+            deps: deps.clone(),
+            folder,
+            diff_mode: false,
+        },
+    )?;
+    build.add_action(
+        format!("complexipy-diff:{group}"),
+        Complexipy {
+            deps,
+            folder,
+            diff_mode: true,
+        },
+    )
 }

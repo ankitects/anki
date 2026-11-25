@@ -1,20 +1,20 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 export interface IOAddingMode {
     kind: "add";
-    notetypeId: number;
+    notetypeId: bigint;
     imagePath: string;
 }
 
 export interface IOCloningMode {
     kind: "add";
-    clonedNoteId: number;
+    clonedNoteId: bigint;
 }
 
 export interface IOEditingMode {
     kind: "edit";
-    noteId: number;
+    noteId: bigint;
 }
 
 export type IOMode = IOAddingMode | IOEditingMode | IOCloningMode;

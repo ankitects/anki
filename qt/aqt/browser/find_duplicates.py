@@ -1,4 +1,4 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 from __future__ import annotations
@@ -55,6 +55,7 @@ class FindDuplicatesDialog(QDialog):
         form.webView.stdHtml("", context=self)
 
         def on_finished(code: Any) -> None:
+            form.webView.cleanup()
             saveGeom(self, "findDupes")
 
         qconnect(self.finished, on_finished)

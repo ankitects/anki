@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use std::borrow::Cow;
@@ -173,21 +173,37 @@ pub fn add_data_to_folder_uniquely<'a, P>(
 where
     P: AsRef<Path>,
 {
-    // force lowercase to account for case-insensitive filesystems
-    // but not within normalize_filename, for existing media refs
-    let normalized_name: Cow<_> = normalize_filename(desired_name).to_lowercase().into();
+    let normalized_name = normalize_filename(desired_name);
 
     let mut target_path = folder.as_ref().join(normalized_name.as_ref());
 
     let existing_file_hash = existing_file_sha1(&target_path)?;
-    if existing_file_hash.is_none() {
-        // no file with that name exists yet
-        write_file(&target_path, data)?;
-        return Ok(normalized_name);
+
+    if matches!(existing_file_hash, Some(hash) if hash == sha1) {
+        if let Some(normalised_existing_name) = fs::canonicalize(&target_path).ok().and_then(|p| {
+            p.file_name()?
+                .to_str()
+                .and_then(filename_if_normalized)
+                .map(Cow::into_owned)
+        }) {
+            // existing file has same checksum and normalised name, nothing to do
+            return Ok(normalised_existing_name.into());
+        }
     }
 
-    if existing_file_hash.unwrap() == sha1 {
-        // existing file has same checksum, nothing to do
+    let lowercased_name = normalized_name.to_lowercase();
+    if lowercased_name != normalized_name {
+        // try again with the lowercased name (to_lowercase is idempotent)
+        return Ok(
+            add_data_to_folder_uniquely(folder, &lowercased_name, data, sha1)?
+                .to_string()
+                .into(),
+        );
+    }
+
+    if existing_file_hash.is_none() {
+        // no file with that name that's also in lowercase exists yet
+        write_file(&target_path, data)?;
         return Ok(normalized_name);
     }
 
@@ -498,6 +514,12 @@ mod test {
             "test.mp3"
         );
 
+        // same contents, filenames differ only by case
+        assert_eq!(
+            add_data_to_folder_uniquely(dpath, "Test.mp3", b"hello", h1).unwrap(),
+            "test.mp3"
+        );
+
         // different contents, filenames differ only by case
         let h2 = sha1_of_data(b"hello1");
         assert_eq!(
@@ -511,6 +533,31 @@ mod test {
             "test-88fdd585121a4ccb3d1540527aee53a77c77abb8.mp3"
         );
 
+        // filename normalisation
+        assert_eq!(normalize_filename("cafe\u{301}.mp3"), "caf\u{e9}.mp3");
+
+        let h3 = sha1_of_data(b"hello3");
+        assert_eq!(
+            add_data_to_folder_uniquely(dpath, "caf\u{e9}.mp3", b"hello3", h3).unwrap(),
+            "caf\u{e9}.mp3"
+        );
+
+        assert_eq!(
+            add_data_to_folder_uniquely(dpath, "cafe\u{301}.mp3", b"hello3", h3).unwrap(),
+            "caf\u{e9}.mp3"
+        );
+
+        assert_eq!(
+            add_data_to_folder_uniquely(dpath, "Cafe\u{301}.mp3", b"hello3", h3).unwrap(),
+            "caf\u{e9}.mp3"
+        );
+
+        let h4 = sha1_of_data(b"hello4");
+        assert_eq!(
+            add_data_to_folder_uniquely(dpath, "Cafe\u{301}.mp3", b"hello4", h4).unwrap(),
+            "caf\u{e9}-8f0bc65da355c6cb184de9d17bfe1baaeefbd443.mp3"
+        );
+
         let mut written_files = std::fs::read_dir(dpath)
             .unwrap()
             .map(|d| d.unwrap().file_name().to_string_lossy().into_owned())
@@ -519,6 +566,8 @@ mod test {
         assert_eq!(
             written_files,
             vec![
+                "caf\u{e9}-8f0bc65da355c6cb184de9d17bfe1baaeefbd443.mp3",
+                "caf\u{e9}.mp3",
                 "test-88fdd585121a4ccb3d1540527aee53a77c77abb8.mp3",
                 "test.mp3",
             ]

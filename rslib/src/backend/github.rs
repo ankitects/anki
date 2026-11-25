@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use std::io;
@@ -18,6 +18,7 @@ use crate::prelude::*;
 use crate::services::BackendGithubService;
 use crate::updates::download_file;
 use crate::updates::release_path;
+use crate::updates::reqwest_error_to_anki_error;
 use crate::updates::updates_dir;
 use crate::updates::user_agent;
 use crate::updates::DownloadUpdateProgress;
@@ -25,27 +26,16 @@ use crate::updates::DownloadUpdateProgress;
 const ALL_RELEASES_URL: &str = "https://api.github.com/repos/ankitects/anki/releases";
 const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/ankitects/anki/releases/latest";
 
+// NOTE: must match platform suffixes in build_installer.py
 fn get_platform_suffix() -> Option<&'static str> {
-    if cfg!(target_os = "windows") {
-        Some("-windows")
-    } else if cfg!(target_os = "macos") {
-        if cfg!(target_arch = "aarch64") {
-            Some("-mac-apple")
-        } else if cfg!(target_arch = "x86_64") {
-            Some("-mac-intel")
-        } else {
-            None
-        }
-    } else if cfg!(target_os = "linux") {
-        if cfg!(target_arch = "aarch64") {
-            Some("-linux-aarch64")
-        } else if cfg!(target_arch = "x86_64") {
-            Some("-linux-x86_64")
-        } else {
-            None
-        }
-    } else {
-        None
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => Some("-win-x64"),
+        ("windows", "aarch64") => Some("-win-arm64"),
+        ("macos", "x86_64") => Some("-mac-intel"),
+        ("macos", "aarch64") => Some("-mac-apple"),
+        ("linux", "x86_64") => Some("-linux-x86_64"),
+        ("linux", "aarch64") => Some("-linux-aarch64"),
+        _ => None,
     }
 }
 
@@ -73,7 +63,7 @@ fn release_is_downloaded(filename: &str, checksum: &str) -> Result<bool> {
 
 impl BackendGithubService for Backend {
     fn get_latest_release(&self, input: LatestReleaseRequest) -> Result<GithubRelease> {
-        let no_updates_msg = self.tr.addons_no_updates_available();
+        let no_updates_msg = self.tr.errors_no_updates_available();
         let platform_suffix = get_platform_suffix().or_invalid(no_updates_msg.clone())?;
         let url = if input.include_prerelease {
             ALL_RELEASES_URL
@@ -87,16 +77,17 @@ impl BackendGithubService for Backend {
                 .header("User-Agent", user_agent())
                 .timeout(Duration::from_secs(60))
                 .send()
-                .await?
-                .error_for_status()?;
-            let release_info: Value;
-            if input.include_prerelease {
+                .await
+                .map_err(reqwest_error_to_anki_error)?
+                .error_for_status()
+                .map_err(reqwest_error_to_anki_error)?;
+            let release_info: Value = if input.include_prerelease {
                 let json: Value = response.json().await?;
                 let releases = json.as_array().or_invalid("expected an array")?;
-                release_info = releases.first().or_invalid("no releases found")?.clone();
+                releases.first().or_invalid("no releases found")?.clone()
             } else {
-                release_info = response.json().await?;
-            }
+                response.json().await?
+            };
             let tag_name = release_info["tag_name"]
                 .as_str()
                 .or_invalid("release tag not found")?;

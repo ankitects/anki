@@ -1,4 +1,4 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 from __future__ import annotations
@@ -153,7 +153,7 @@ def on_op_finished(
     if isinstance(result, OpChanges):
         changes = result
     else:
-        changes = result.changes  # type: ignore[union-attr]
+        changes = result.changes  # type: ignore[union-attr,assignment]
 
     # fire new hook
     aqt.gui_hooks.operation_did_execute(changes, initiator)
