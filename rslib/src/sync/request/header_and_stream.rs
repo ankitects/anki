@@ -4,9 +4,9 @@
 use std::fmt::Display;
 use std::io::Cursor;
 use std::io::ErrorKind;
-use std::marker::PhantomData;
 use std::net::IpAddr;
 
+use axum::body::BodyDataStream;
 use axum::http::StatusCode;
 use axum_extra::headers::Header;
 use axum_extra::headers::HeaderName;
@@ -14,7 +14,6 @@ use axum_extra::headers::HeaderValue;
 use bytes::Bytes;
 use futures::Stream;
 use futures::TryStreamExt;
-use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde::Serialize;
 use tokio::io::AsyncReadExt;
@@ -23,38 +22,35 @@ use tokio_util::io::ReaderStream;
 use crate::sync::error::HttpError;
 use crate::sync::error::HttpResult;
 use crate::sync::error::OrHttpErr;
-use crate::sync::request::SyncRequest;
-use crate::sync::request::MAXIMUM_SYNC_PAYLOAD_BYTES_UNCOMPRESSED;
+use crate::sync::request::RawSyncBody;
+use crate::sync::request::RawSyncRequest;
 use crate::sync::version::SyncVersion;
 
-impl<T> SyncRequest<T> {
-    pub(super) async fn from_header_and_stream<S, E>(
+impl RawSyncRequest {
+    pub(super) fn from_header_and_stream(
         sync_header: SyncHeader,
-        body_stream: S,
+        body_stream: BodyDataStream,
         ip: IpAddr,
-    ) -> HttpResult<SyncRequest<T>>
-    where
-        S: Stream<Item = Result<Bytes, E>> + Unpin,
-        E: Display,
-        T: DeserializeOwned,
-    {
+    ) -> HttpResult<RawSyncRequest> {
         sync_header.sync_version.ensure_supported()?;
-        let data = decode_zstd_body_for_server(body_stream).await?;
         Ok(Self {
             sync_key: sync_header.sync_key,
             session_key: sync_header.session_key,
             media_client_version: None,
-            data,
             ip,
-            json_output_type: PhantomData,
             sync_version: sync_header.sync_version,
             client_version: sync_header.client_ver,
+            body: RawSyncBody::Zstd(body_stream),
         })
     }
 }
 
-/// Enforces max payload size
-pub async fn decode_zstd_body_for_server<S, E>(data: S) -> HttpResult<Vec<u8>>
+/// Decompresses at most `max_uncompressed_bytes`; anything beyond that is
+/// discarded.
+pub async fn decode_zstd_body_for_server<S, E>(
+    data: S,
+    max_uncompressed_bytes: u64,
+) -> HttpResult<Vec<u8>>
 where
     S: Stream<Item = Result<Bytes, E>> + Unpin,
     E: Display,
@@ -65,7 +61,7 @@ where
     let reader = async_compression::tokio::bufread::ZstdDecoder::new(reader);
     let mut buf: Vec<u8> = vec![];
     reader
-        .take(*MAXIMUM_SYNC_PAYLOAD_BYTES_UNCOMPRESSED)
+        .take(max_uncompressed_bytes)
         .read_to_end(&mut buf)
         .await
         .or_bad_request("decoding zstd body")?;

@@ -11,6 +11,7 @@ use std::net::IpAddr;
 use std::sync::LazyLock;
 
 use axum::body::Body;
+use axum::body::BodyDataStream;
 use axum::extract::FromRequest;
 use axum::extract::Multipart;
 use axum::http::Request;
@@ -18,7 +19,10 @@ use axum::http::StatusCode;
 use axum::RequestPartsExt;
 use axum_client_ip::ClientIp;
 use axum_extra::TypedHeader;
+use bytes::Bytes;
+use header_and_stream::decode_zstd_body_for_server;
 use header_and_stream::SyncHeader;
+use multipart::decode_gzipped_data;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Error;
@@ -100,10 +104,68 @@ where
     }
 }
 
-impl<S, T> FromRequest<S> for SyncRequest<T>
+/// A sync request whose body has not been decompressed yet.
+///
+/// Servers extract this instead of [SyncRequest], so that they can validate
+/// the sync key before calling [RawSyncRequest::decode].
+pub struct RawSyncRequest {
+    pub sync_version: SyncVersion,
+    /// empty with older clients
+    pub client_version: String,
+    pub ip: IpAddr,
+    /// Non-empty on every non-login request.
+    pub sync_key: String,
+    /// May not be set on some requests by legacy clients.
+    pub session_key: String,
+    /// Set by legacy clients when posting to msync/begin
+    pub media_client_version: Option<String>,
+    body: RawSyncBody,
+}
+
+enum RawSyncBody {
+    /// A zstd-compressed body that has not been read yet.
+    Zstd(BodyDataStream),
+    /// The 'data' field of a legacy multipart request, gzipped if `compressed`
+    /// is set.
+    Multipart { data: Bytes, compressed: bool },
+}
+
+impl RawSyncRequest {
+    /// Read and decompress the body, truncating it at `max_uncompressed_bytes`.
+    /// Callers should authenticate the request before calling this, unless it
+    /// is a login request.
+    pub async fn decode<T>(self, max_uncompressed_bytes: u64) -> HttpResult<SyncRequest<T>> {
+        let data = match self.body {
+            RawSyncBody::Zstd(stream) => {
+                decode_zstd_body_for_server(stream, max_uncompressed_bytes).await?
+            }
+            RawSyncBody::Multipart { data, compressed } => {
+                if data.is_empty() {
+                    // AnkiDroid omits 'data' when downloading
+                    b"{}".to_vec()
+                } else if compressed {
+                    decode_gzipped_data(data, max_uncompressed_bytes).await?
+                } else {
+                    data.to_vec()
+                }
+            }
+        };
+        Ok(SyncRequest {
+            data,
+            json_output_type: PhantomData,
+            sync_version: self.sync_version,
+            client_version: self.client_version,
+            ip: self.ip,
+            sync_key: self.sync_key,
+            session_key: self.session_key,
+            media_client_version: self.media_client_version,
+        })
+    }
+}
+
+impl<S> FromRequest<S> for RawSyncRequest
 where
     S: Send + Sync,
-    T: DeserializeOwned,
 {
     type Rejection = HttpError;
 
@@ -128,12 +190,12 @@ where
                 .await
                 .expect("infallible")
                 .into_data_stream();
-            SyncRequest::from_header_and_stream(sync_header, stream, ip).await
+            RawSyncRequest::from_header_and_stream(sync_header, stream, ip)
         } else {
             let multi = Multipart::from_request(req, state)
                 .await
                 .or_bad_request("multipart")?;
-            SyncRequest::from_multipart(multi, ip).await
+            RawSyncRequest::from_multipart(multi, ip).await
         }
     }
 }
@@ -184,6 +246,9 @@ pub static MAXIMUM_SYNC_PAYLOAD_BYTES: LazyLock<usize> = LazyLock::new(|| {
         * 1024
         * 1024
 });
+/// Login requests are accepted without a sync key, so their payload is kept
+/// small.
+pub const MAXIMUM_HOST_KEY_PAYLOAD_BYTES_UNCOMPRESSED: u64 = 64 * 1024;
 /// Client ignores this when a non-AnkiWeb endpoint is configured. Controls the
 /// maximum size of a payload after decompression, which effectively limits the
 /// how large a collection file can be uploaded.

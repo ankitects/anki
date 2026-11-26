@@ -76,6 +76,7 @@ mod test {
     use crate::error::SyncErrorKind;
     use crate::sync::request::header_and_stream::decode_zstd_body_for_server;
     use crate::sync::request::header_and_stream::encode_zstd_body;
+    use crate::sync::request::MAXIMUM_SYNC_PAYLOAD_BYTES_UNCOMPRESSED;
 
     fn unwrap_sync_err_kind(err: AnkiError) -> SyncErrorKind {
         let AnkiError::SyncError {
@@ -126,7 +127,10 @@ mod test {
         assert_eq!(requests.len(), 1);
         let request_stream =
             futures::stream::iter([Ok::<_, std::io::Error>(requests[0].body.clone().into())]);
-        let request_body = decode_zstd_body_for_server(request_stream).await.unwrap();
+        let request_body =
+            decode_zstd_body_for_server(request_stream, *MAXIMUM_SYNC_PAYLOAD_BYTES_UNCOMPRESSED)
+                .await
+                .unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&request_body).unwrap(),
             serde_json::json!({"u": "user", "p": "pass"})

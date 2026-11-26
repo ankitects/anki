@@ -2,7 +2,6 @@
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use std::io::Read;
-use std::marker::PhantomData;
 use std::net::IpAddr;
 
 use axum::extract::Multipart;
@@ -13,16 +12,16 @@ use tokio::task::spawn_blocking;
 
 use crate::sync::error::HttpResult;
 use crate::sync::error::OrHttpErr;
-use crate::sync::request::SyncRequest;
-use crate::sync::request::MAXIMUM_SYNC_PAYLOAD_BYTES_UNCOMPRESSED;
+use crate::sync::request::RawSyncBody;
+use crate::sync::request::RawSyncRequest;
 use crate::sync::version::SyncVersion;
 use crate::sync::version::SYNC_VERSION_10_V2_TIMEZONE;
 
-impl<T> SyncRequest<T> {
+impl RawSyncRequest {
     pub(super) async fn from_multipart(
         mut multi: Multipart,
         ip: IpAddr,
-    ) -> HttpResult<SyncRequest<T>> {
+    ) -> HttpResult<RawSyncRequest> {
         let mut host_key = String::new();
         let mut session_key = String::new();
         let mut media_client_version = None;
@@ -58,44 +57,37 @@ impl<T> SyncRequest<T> {
                 _ => {}
             }
         }
-        let data = {
-            let data = data.unwrap_or_default();
-            if data.is_empty() {
-                // AnkiDroid omits 'data' when downloading
-                b"{}".to_vec()
-            } else if compressed {
-                decode_gzipped_data(data).await?
-            } else {
-                data.to_vec()
-            }
-        };
         Ok(Self {
             ip,
             sync_key: host_key,
             session_key,
             media_client_version,
-            data,
-            json_output_type: PhantomData,
             // may be lower - the old protocol didn't provide the version on every request
             sync_version: SyncVersion(SYNC_VERSION_10_V2_TIMEZONE),
             client_version: String::new(),
+            body: RawSyncBody::Multipart {
+                data: data.unwrap_or_default(),
+                compressed,
+            },
         })
     }
 }
 
-pub async fn decode_gzipped_data(data: Bytes) -> HttpResult<Vec<u8>> {
+/// Decompresses at most `max_uncompressed_bytes`; anything beyond that is
+/// discarded.
+pub async fn decode_gzipped_data(data: Bytes, max_uncompressed_bytes: u64) -> HttpResult<Vec<u8>> {
     // actix uses this threshold, so presumably they've measured
     if data.len() < 2049 {
-        decode_gzipped_data_inner(data)
+        decode_gzipped_data_inner(data, max_uncompressed_bytes)
     } else {
-        spawn_blocking(move || decode_gzipped_data_inner(data))
+        spawn_blocking(move || decode_gzipped_data_inner(data, max_uncompressed_bytes))
             .await
             .or_internal_err("decode gzip join")?
     }
 }
 
-fn decode_gzipped_data_inner(data: Bytes) -> HttpResult<Vec<u8>> {
-    let mut gz = GzDecoder::new(data.reader()).take(*MAXIMUM_SYNC_PAYLOAD_BYTES_UNCOMPRESSED);
+fn decode_gzipped_data_inner(data: Bytes, max_uncompressed_bytes: u64) -> HttpResult<Vec<u8>> {
+    let mut gz = GzDecoder::new(data.reader()).take(max_uncompressed_bytes);
     let mut data = Vec::new();
     gz.read_to_end(&mut data).or_bad_request("invalid gzip")?;
     Ok(data)

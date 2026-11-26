@@ -8,6 +8,8 @@ use std::sync::LazyLock;
 
 use anki_proto::sync::sync_status_response;
 use axum::http::StatusCode;
+use reqwest::multipart::Form;
+use reqwest::multipart::Part;
 use reqwest::Client;
 use reqwest::Url;
 use serde_json::json;
@@ -51,7 +53,11 @@ use crate::sync::http_server::SimpleServer;
 use crate::sync::http_server::SyncServerConfig;
 use crate::sync::login::HostKeyRequest;
 use crate::sync::login::SyncAuth;
+use crate::sync::request::header_and_stream::SyncHeader;
+use crate::sync::request::header_and_stream::SYNC_HEADER_NAME;
 use crate::sync::request::IntoSyncRequest;
+use crate::sync::request::MAXIMUM_HOST_KEY_PAYLOAD_BYTES_UNCOMPRESSED;
+use crate::sync::version::SyncVersion;
 
 struct TestAuth {
     username: String,
@@ -178,6 +184,79 @@ async fn meta() -> Result<()> {
             .code,
             StatusCode::NOT_IMPLEMENTED
         );
+
+        Ok(())
+    })
+    .await
+}
+
+fn sync_header_value(sync_key: &str) -> String {
+    serde_json::to_string(&SyncHeader {
+        sync_version: SyncVersion::latest(),
+        sync_key: sync_key.into(),
+        client_ver: String::new(),
+        session_key: String::new(),
+    })
+    .unwrap()
+}
+
+/// An invalid sync key must be rejected before the body is decompressed, so
+/// that unauthenticated clients can't make the server inflate a small
+/// payload into a large allocation. The bodies below are not valid zstd/gzip,
+/// so decompressing them first would produce a 400 instead of a 403.
+#[tokio::test]
+async fn invalid_sync_key_is_rejected_before_decompression() -> Result<()> {
+    with_active_server(|client| async move {
+        let http = Client::new();
+        for method in [
+            "sync/meta",
+            "sync/upload",
+            "msync/begin",
+            "msync/uploadChanges",
+        ] {
+            let resp = http
+                .post(client.endpoint().join(method).unwrap())
+                .header(&SYNC_HEADER_NAME, sync_header_value("bad key"))
+                .body(b"not zstd".to_vec())
+                .send()
+                .await?;
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{method}");
+        }
+
+        // legacy multipart requests carry a gzipped body
+        let form = Form::new()
+            .text("k", "bad key")
+            .text("c", "1")
+            .part("data", Part::bytes(b"not gzip".to_vec()));
+        let resp = http
+            .post(client.endpoint().join("sync/meta").unwrap())
+            .multipart(form)
+            .send()
+            .await?;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn oversized_host_key_request_is_truncated_before_login() -> Result<()> {
+    with_active_server(|client| async move {
+        // valid credentials, padded beyond the login payload limit
+        let json = serde_json::to_vec(&json!({
+            "u": AUTH.username,
+            "p": AUTH.password,
+            "pad": "x".repeat(MAXIMUM_HOST_KEY_PAYLOAD_BYTES_UNCOMPRESSED as usize),
+        }))?;
+        let resp = Client::new()
+            .post(client.endpoint().join("sync/hostKey").unwrap())
+            .header(&SYNC_HEADER_NAME, sync_header_value(""))
+            .body(zstd::encode_all(json.as_slice(), 0)?)
+            .send()
+            .await?;
+        // the truncated body is no longer valid json
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 
         Ok(())
     })

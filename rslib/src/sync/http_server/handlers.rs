@@ -35,6 +35,7 @@ use crate::sync::collection::upload::handle_received_upload;
 use crate::sync::collection::upload::UploadResponse;
 use crate::sync::error::HttpResult;
 use crate::sync::error::OrHttpErr;
+use crate::sync::http_server::routes::SyncKeyAuthenticator;
 use crate::sync::http_server::SimpleServer;
 use crate::sync::login::HostKeyRequest;
 use crate::sync::login::HostKeyResponse;
@@ -48,6 +49,19 @@ use crate::sync::media::protocol::JsonResult;
 use crate::sync::media::protocol::MediaSyncProtocol;
 use crate::sync::request::SyncRequest;
 use crate::sync::response::SyncResponse;
+
+#[async_trait]
+impl SyncKeyAuthenticator for Arc<SimpleServer> {
+    async fn authenticate_sync_key(&self, sync_key: &str) -> HttpResult<()> {
+        self.state
+            .lock()
+            .unwrap()
+            .users
+            .contains_key(sync_key)
+            .then_some(())
+            .or_forbidden("invalid hkey")
+    }
+}
 
 #[async_trait]
 impl SyncProtocol for Arc<SimpleServer> {
