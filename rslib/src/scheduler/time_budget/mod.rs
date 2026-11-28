@@ -154,6 +154,9 @@ pub(crate) struct DeckOverrides {
     pub max_dr: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit_new_cards: Option<bool>,
+    /// Which group of cards this deck shows first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order: Option<Vec<CardGroup>>,
     /// Study time for each day of the week, Monday first, in place of the
     /// deck's single [DeckBudgetEntry::minutes].
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -181,7 +184,7 @@ impl TimeBudgetConfig {
                 .unwrap_or(self.max_reviews_per_card),
             min_dr: overrides.min_dr.unwrap_or(self.min_dr),
             max_dr: overrides.max_dr.unwrap_or(self.max_dr),
-            order: complete_order(&self.order),
+            order: complete_order(overrides.order.as_deref().unwrap_or(&self.order)),
             limit_new_cards: overrides.limit_new_cards.unwrap_or(self.limit_new_cards),
         })
         .filter(DeckTimeBudget::is_active)
@@ -1177,6 +1180,7 @@ mod test {
             r#"{"decks": {
                   "1": {"minutes": 30, "overrides": {
                           "maxReviewsPerCard": 1, "minDr": 50, "limitNewCards": false,
+                          "order": ["new", "reReview"],
                           "weekdayMinutes": [13, 20, 20, 20, 20, 30, 30]}},
                   "2": {"minutes": 30}},
                 "maxReviewsPerCard": 2, "minDr": 60, "maxDr": 90}"#,
@@ -1193,7 +1197,8 @@ mod test {
                 min_dr: 50,
                 // unset: the shared maximum still applies
                 max_dr: 90,
-                order: DEFAULT_ORDER.to_vec(),
+                // the deck's own order, with the group it leaves out last
+                order: vec![CardGroup::New, CardGroup::ReReview, CardGroup::FirstReview],
                 limit_new_cards: false,
             }
         );
@@ -1205,6 +1210,7 @@ mod test {
             (plain.minutes, plain.max_reviews_per_card, plain.min_dr),
             (30, 2, 60)
         );
+        assert_eq!(plain.order, DEFAULT_ORDER.to_vec());
         // a week with fewer days than expected falls back to the deck's time
         let short: TimeBudgetConfig = serde_json::from_str(
             r#"{"decks": {"1": {"minutes": 45, "overrides": {"weekdayMinutes": [10]}}}}"#,
