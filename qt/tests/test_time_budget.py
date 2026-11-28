@@ -64,6 +64,7 @@ def test_deck_overrides_round_trip() -> None:
         overrides = DeckOverrides(
             min_dr=50,
             limit_new_cards=False,
+            order=["new", "reReview", "firstReview"],
             weekday_minutes=[13, 20, 20, 20, 20, 30, 30],
         )
         save_settings(
@@ -73,6 +74,7 @@ def test_deck_overrides_round_trip() -> None:
         assert col.get_config("rwkvTimeBudget")["decks"][str(parent)]["overrides"] == {
             "minDr": 50,
             "limitNewCards": False,
+            "order": ["new", "reReview", "firstReview"],
             "weekdayMinutes": [13, 20, 20, 20, 20, 30, 30],
         }
         stored = load_settings(col).decks[parent].overrides
@@ -81,6 +83,12 @@ def test_deck_overrides_round_trip() -> None:
         # the main dialog shows the week as the range it covers
         assert stored.minutes_range() == (13, 30)
         assert DeckOverrides().minutes_range() is None
+        # a partial order is filled out with the groups it leaves out
+        assert DeckOverrides.from_json({"order": ["reReview"]}).order == [
+            "reReview",
+            "firstReview",
+            "new",
+        ]
 
         # per-deck keys of the older format are not overrides
         col.set_config(

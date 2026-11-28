@@ -75,6 +75,8 @@ class DeckOverrides:
     min_dr: int | None = None
     max_dr: int | None = None
     limit_new_cards: bool | None = None
+    # which group of cards this deck shows first
+    order: list[str] | None = None
     # study time for each day of the week, Monday first, in place of the
     # deck's single daily time
     weekday_minutes: list[int] | None = None
@@ -87,6 +89,7 @@ class DeckOverrides:
                 self.min_dr,
                 self.max_dr,
                 self.limit_new_cards,
+                self.order,
                 self.weekday_minutes,
             )
         )
@@ -107,11 +110,13 @@ class DeckOverrides:
             except (TypeError, ValueError):
                 weekday_minutes = None
         limit = data.get("limitNewCards")
+        order = data.get("order")
         return cls(
             max_reviews_per_card=number("maxReviewsPerCard"),
             min_dr=number("minDr"),
             max_dr=number("maxDr"),
             limit_new_cards=None if limit is None else bool(limit),
+            order=complete_order(order) if isinstance(order, list) else None,
             weekday_minutes=weekday_minutes,
         )
 
@@ -124,6 +129,7 @@ class DeckOverrides:
             ("minDr", self.min_dr),
             ("maxDr", self.max_dr),
             ("limitNewCards", self.limit_new_cards),
+            ("order", self.order),
             ("weekdayMinutes", self.weekday_minutes),
         ):
             if value is not None:
@@ -517,6 +523,7 @@ class TimeBudgetDialog(QDialog):
             max_reviews_per_card=self.max_reviews.value(),
             min_dr=self.min_dr.value(),
             max_dr=self.max_dr.value(),
+            order=self.selected_order(),
             limit_new_cards=self.limit_new_cards.isChecked(),
         )
 
@@ -626,16 +633,23 @@ class DeckOverridesPage(QWidget):
         super().__init__(parent)
         self.shared = shared
 
+        # The settings outgrow a dialog sized for the deck list, so they
+        # scroll and Back stays in view.
         layout = QVBoxLayout(self)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        inner = QVBoxLayout(content)
         heading = QLabel(tr.qt_misc_time_budget_overrides_for(deck=deck_name))
         font = heading.font()
         font.setBold(True)
         heading.setFont(font)
         heading.setWordWrap(True)
-        layout.addWidget(heading)
+        inner.addWidget(heading)
         intro = QLabel(tr.qt_misc_time_budget_overrides_intro())
         intro.setWordWrap(True)
-        layout.addWidget(intro)
+        inner.addWidget(intro)
 
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
@@ -685,6 +699,29 @@ class DeckOverridesPage(QWidget):
         qconnect(self.override_limit_new_cards.toggled, self.limit_new_cards.setEnabled)
         form.addRow(self.override_limit_new_cards, self.limit_new_cards)
 
+        # an order of its own: drag to reorder, as in the shared settings
+        self.override_order = QCheckBox(tr.qt_misc_time_budget_order(), self)
+        self.override_order.setChecked(overrides.order is not None)
+        self.order = QListWidget(self)
+        self.order.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.order.setDefaultDropAction(Qt.DropAction.MoveAction)
+        for group in complete_order(overrides.order or shared.order):
+            item = QListWidgetItem(group_label(group))
+            item.setData(Qt.ItemDataRole.UserRole, group)
+            self.order.addItem(item)
+        row_height = self.order.sizeHintForRow(0)
+        self.order.setFixedHeight(row_height * self.order.count() + 6)
+        self.order.setFixedWidth(self.order.sizeHintForColumn(0) + 40)
+        order_help = tr.qt_misc_time_budget_order_help()
+        self.override_order.setToolTip(order_help)
+        self.order.setToolTip(order_help)
+        self.order.setEnabled(self.override_order.isChecked())
+        qconnect(self.override_order.toggled, self.order.setEnabled)
+        form.addRow(self.override_order, self.order)
+        drag_hint = QLabel(tr.qt_misc_time_budget_order_drag())
+        drag_hint.setEnabled(False)
+        form.addRow("", drag_hint)
+
         # a time of its own for each day of the week, in place of the
         # deck's single daily time
         self.override_weekday_minutes = QCheckBox(
@@ -715,8 +752,10 @@ class DeckOverridesPage(QWidget):
         qconnect(self.override_weekday_minutes.toggled, days.setEnabled)
         form.addRow(self.override_weekday_minutes)
         form.addRow("", days)
-        layout.addLayout(form)
-        layout.addStretch(1)
+        inner.addLayout(form)
+        inner.addStretch(1)
+        scroll.setWidget(content)
+        layout.addWidget(scroll)
 
         buttons = QDialogButtonBox()
         back = buttons.addButton(
@@ -756,6 +795,15 @@ class DeckOverridesPage(QWidget):
         form.addRow(box, spin)
         return (box, spin)
 
+    def selected_order(self) -> list[str]:
+        return complete_order(
+            [
+                item.data(Qt.ItemDataRole.UserRole)
+                for row in range(self.order.count())
+                if (item := self.order.item(row)) is not None
+            ]
+        )
+
     def overrides_from_page(self) -> DeckOverrides | None:
         """The chosen overrides, or None (after warning) if invalid."""
         min_dr = (
@@ -784,6 +832,7 @@ class DeckOverridesPage(QWidget):
                 if self.override_limit_new_cards.isChecked()
                 else None
             ),
+            order=self.selected_order() if self.override_order.isChecked() else None,
             weekday_minutes=(
                 [spin.value() for spin in self.weekday_minutes]
                 if self.override_weekday_minutes.isChecked()
