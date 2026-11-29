@@ -1,4 +1,4 @@
-# Builds the Anki Time Android app ("Android Fork": AnkiDroid with this repository's RWKV time
+# Builds the Simple SRS Android app ("Android Fork": AnkiDroid with this repository's RWKV time
 # budgets) and publishes the APK in the repository's releases.
 #
 # - a push to main that changes the core or the app (or "Run workflow"): a new release
@@ -133,8 +133,8 @@ jobs:
       - name: Check and name the APK
         run: |
           mkdir out
-          apk="out/AnkiTime-${FORK_VERSION_NAME}-arm64-v8a.apk"
-          cp "$WORK/apk/AnkiTime-arm64-v8a.apk" "$apk"
+          apk="out/SimpleSRS-${FORK_VERSION_NAME}-arm64-v8a.apk"
+          cp "$WORK/apk/SimpleSRS-arm64-v8a.apk" "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | grep -E 'DN|SHA-256'
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" | head -1
           (cd out && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
@@ -142,9 +142,9 @@ jobs:
       - name: Release notes
         run: |
           {
-            echo "Android app (AnkiDroid with RWKV time budgets), built from ${GITHUB_SHA}."
+            echo "Simple SRS for Android (AnkiDroid with this repository's RWKV time budgets), built from ${GITHUB_SHA}."
             echo
-            echo "Install **AnkiTime-…-arm64-v8a.apk** on your phone. It installs next to the official"
+            echo "Install **SimpleSRS-…-arm64-v8a.apk** on your phone. It installs next to the official"
             echo "AnkiDroid (package \`com.ichi2.anki.timefork\`) and updates in place when you install a newer one."
             echo
             echo "SHA-256:"
@@ -187,7 +187,7 @@ jobs:
           fi
           tag="android-$VERSION_NAME"
           gh release create "$tag" out/*.apk out/SHA256SUMS.txt --target "$GITHUB_SHA" \
-            --title "Anki Time for Android $VERSION_NAME" --notes-file notes.md --latest
+            --title "Simple SRS for Android $VERSION_NAME" --notes-file notes.md --latest
           # keep the newest five android-* releases
           gh release list --limit 100 --json tagName,createdAt \
             --jq '[.[] | select(.tagName | startswith("android-"))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' |

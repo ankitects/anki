@@ -3,17 +3,19 @@ requires-python = ">=3.10"
 
 # This project was generated with 0.3.26 using template: https://github.com/beeware/briefcase-template @ v0.3.26
 [tool.briefcase]
-project_name = "Anki"
-bundle = "net.ankiweb"
-url = "https://apps.ankiweb.net"
+project_name = "Simple SRS"
+# Not net.ankiweb: the bundle is what gives the installer its own WiX UpgradeCode, so that
+# Simple SRS installs beside an official Anki instead of upgrading over it.
+bundle = "io.github.sagaskoyer"
+url = "https://github.com/SagaSkoyer/anki-time-fork"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
-author = "Damien Elmes"
+author = "Saga"
 
 [tool.briefcase.app.anki]
-formal_name = "Anki"
-description = "An intelligent spaced-repetition learning system"
-long_description = """Anki is a flashcard program that helps you spend more time on challenging material, and less on what you already know."""
+formal_name = "Simple SRS"
+description = "Anki that studies to a daily time budget instead of a card count"
+long_description = """Simple SRS is Anki with time-based scheduling. Give a deck a number of minutes a day and the bundled RWKV-Instant model picks the cards you are closest to forgetting, lowest predicted recall first, until the time is used up — with per-deck limits for new cards, retention and card order. Answers are still scheduled by FSRS, and the collection stays an ordinary Anki collection in the usual place, so Anki and Simple SRS can be used on the same one."""
 sources = [
   "src/anki",
 ]

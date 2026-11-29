@@ -1,0 +1,196 @@
+# Builds the Simple SRS desktop app for Windows (this repository's Anki with RWKV time budgets)
+# and publishes the .msi installer in the repository's releases.
+#
+# - a push to main that changes the app (or "Run workflow"): a new release
+#   "windows-<version>", so the installer in the releases always matches main.
+#   Older windows-* releases are removed, keeping the newest five.
+# - publishing any other release: the installer is attached to it as well.
+#
+# The installer is built the way upstream builds its releases (tools/ninja installer:package,
+# RELEASE=2) but is not code-signed, so Windows SmartScreen warns the first time it is run.
+#
+# Two jobs, so the code that builds (crate build scripts, briefcase, npm) never holds a token
+# that can write: "build" has a read-only token; "publish" runs no third-party code.
+name: Windows installer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "rslib/**"
+      - "pylib/**"
+      - "qt/**"
+      - "ts/**"
+      - "proto/**"
+      - "ftl/**"
+      - "python/**"
+      - "build/**"
+      - "tools/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "package.json"
+      - "yarn.lock"
+      - ".version"
+      - ".github/actions/setup-anki/**"
+      - ".github/workflows/windows.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
+jobs:
+  build:
+    # releases this workflow creates itself are skipped (they already have the installer)
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'windows-')
+    runs-on: windows-latest
+    timeout-minutes: 180
+    outputs:
+      version_name: ${{ steps.version.outputs.version_name }}
+    env:
+      # build profile: 2 = ReleaseWithLto, as upstream releases use (build/ninja_gen/src/build.rs)
+      RELEASE: 2
+      N2_OUTPUT_PROGRESS: "1"
+      N2_OUTPUT_SUCCESS: "1"
+      # colocate CARGO_HOME and TEMP on D: to keep all I/O on the same fast local disk, as ci.yml does
+      CARGO_HOME: D:\cargo-home
+      TEMP: D:\tmp
+      TMP: D:\tmp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v4
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Prepare D:\ directories
+        shell: bash
+        run: mkdir -p /d/cargo-home /d/tmp
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          # the installer itself is versioned from .version; this only names the release and the file
+          upstream=$(cat .version)
+          name="${upstream}-time.${GITHUB_RUN_NUMBER}"
+          {
+            echo "UPSTREAM_VERSION=$upstream"
+            echo "FORK_VERSION_NAME=$name"
+          } >> "$GITHUB_ENV"
+          echo "version_name=$name" >> "$GITHUB_OUTPUT"
+          echo "$name"
+
+      - name: Cargo cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 #v6.1.0
+        with:
+          path: |
+            D:\cargo-home\registry\index
+            D:\cargo-home\registry\cache
+            D:\cargo-home\git\db
+            D:\cargo-home\bin
+            D:\cargo-home\.crates.toml
+            D:\cargo-home\.crates2.json
+          key: windows-installer-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-installer-cargo-
+
+      - name: Setup build environment
+        uses: ./.github/actions/setup-anki
+
+      - name: Build the installer
+        run: tools\ninja installer:package
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a #v7.0.1
+        if: always()
+        with:
+          name: logs-installer-windows
+          path: out/installer/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Check and name the installer
+        shell: bash
+        run: |
+          mkdir dist
+          msi=$(ls out/installer/dist/*.msi)
+          cp "$msi" "dist/SimpleSRS-${FORK_VERSION_NAME}-win-x64.msi"
+          (cd dist && sha256sum *.msi > SHA256SUMS-windows.txt && cat SHA256SUMS-windows.txt)
+          ls -l dist
+
+      - name: Release notes
+        shell: bash
+        run: |
+          cat > notes.md <<EOF
+          Simple SRS for Windows (Anki with this repository's RWKV time budgets), built from ${GITHUB_SHA}.
+
+          Download **SimpleSRS-${FORK_VERSION_NAME}-win-x64.msi** and run it (64-bit Windows, x86-64).
+          EOF
+          cat >> notes.md <<'EOF'
+
+          A few things to know:
+
+          - The installer is not code-signed, so Windows SmartScreen warns the first time:
+            choose "More info" then "Run anyway".
+          - It installs as its own app, beside an official Anki rather than over it, and the two share
+            your collection in `%APPDATA%\Anki2` — so don't run both at once, and back the collection
+            up before the first run.
+          EOF
+          cat >> notes.md <<EOF
+          - Built on Anki ${UPSTREAM_VERSION}. Keep the official Anki you share the collection with at
+            ${UPSTREAM_VERSION} or older: a newer one can raise the collection's schema version past what this
+            build opens.
+
+          SHA-256:
+
+          \`\`\`
+          $(cat dist/SHA256SUMS-windows.txt)
+          \`\`\`
+          EOF
+          cat notes.md
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a #v7.0.1
+        with:
+          name: installer
+          path: |
+            dist/
+            notes.md
+          retention-days: 7
+
+  # the only job that can write: it runs gh and nothing else
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION_NAME: ${{ needs.build.outputs.version_name }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: installer
+
+      - name: Publish
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = release ]; then
+            gh release upload "$RELEASE_TAG" dist/*.msi dist/SHA256SUMS-windows.txt --clobber
+            exit 0
+          fi
+          tag="windows-$VERSION_NAME"
+          # not marked Latest, so the badge stays on the Android release
+          gh release create "$tag" dist/*.msi dist/SHA256SUMS-windows.txt --target "$GITHUB_SHA" \
+            --title "Simple SRS for Windows $VERSION_NAME" --notes-file notes.md --latest=false
+          # keep the newest five windows-* releases
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("windows-"))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

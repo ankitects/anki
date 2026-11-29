@@ -8,7 +8,7 @@ addons-failed-to-load2 =
     The following add-ons failed to load:
     { $addons }
 
-    They may need to be updated to support this version of Anki. Click the { addons-check-for-updates } button
+    They may need to be updated to support this version of Simple SRS. Click the { addons-check-for-updates } button
     to see if any updates are available.
 
     You can use the { about-copy-debug-info } button to get information that you can paste in a report to
@@ -24,7 +24,7 @@ addons-window-title = Add-ons
 addons-addon-has-no-configuration = Add-on has no configuration.
 addons-addon-installation-error = Add-on installation error
 addons-browse-addons = Browse Add-ons
-addons-changes-will-take-effect-when-anki = Changes will take effect when Anki is restarted.
+addons-changes-will-take-effect-when-anki = Changes will take effect when Simple SRS is restarted.
 addons-check-for-updates = Check for Updates
 addons-checking = Checking...
 addons-code = Code:
@@ -33,7 +33,7 @@ addons-configuration = Configuration
 addons-corrupt-addon-file = Corrupt add-on file.
 addons-disabled = (disabled)
 addons-disabled2 = (disabled)
-addons-download-complete-please-restart-anki-to = Download complete. Please restart Anki to apply changes.
+addons-download-complete-please-restart-anki-to = Download complete. Please restart Simple SRS to apply changes.
 addons-downloaded-fnames = Downloaded { $fname }
 addons-downloading-adbd-kb02fkb = Downloading { $part }/{ $total } ({ $kilobytes }KB)...
 addons-error-downloading-ids-errors = Error downloading <i>{ $id }</i>: { $error }
@@ -49,7 +49,7 @@ addons-installed-names = Installed { $name }
 addons-installed-successfully = Installed successfully.
 addons-invalid-addon-manifest = Invalid add-on manifest.
 addons-invalid-code = Invalid code.
-addons-invalid-code-or-addon-not-available = Invalid code, or add-on not available for your version of Anki.
+addons-invalid-code-or-addon-not-available = Invalid code, or add-on not available for your version of Simple SRS.
 addons-invalid-configuration = Invalid configuration:
 addons-invalid-configuration-top-level-object-must = Invalid configuration: top level object must be a map
 addons-no-updates-available = No updates available.
@@ -57,17 +57,17 @@ addons-one-or-more-errors-occurred = One or more errors occurred:
 addons-packaged-anki-addon = Packaged Anki Add-on
 addons-please-check-your-internet-connection = Please check your internet connection.
 addons-please-report-this-to-the-respective = Please report this to the respective add-on author(s).
-addons-please-restart-anki-to-complete-the = <b>Please restart Anki to complete the installation.</b>
+addons-please-restart-anki-to-complete-the = <b>Please restart Simple SRS to complete the installation.</b>
 addons-please-select-a-single-addon-first = Please select a single add-on first.
 addons-requires = (requires { $val })
 addons-restored-defaults = Restored defaults
 addons-the-following-addons-are-incompatible-with = The following add-ons are incompatible with { $name } and have been disabled: { $found }
 addons-the-following-addons-have-updates-available = The following add-ons have updates available. Install them now?
 addons-the-following-conflicting-addons-were-disabled = The following conflicting add-ons were disabled:
-addons-this-addon-is-not-compatible-with = This add-on is not compatible with your version of Anki.
+addons-this-addon-is-not-compatible-with = This add-on is not compatible with your version of Simple SRS.
 addons-to-browse-addons-please-click-the = To browse add-ons, please click the browse button below.<br><br>When you've found an add-on you like, please paste its code below. You can paste multiple codes, separated by spaces.
 addons-toggle-enabled = Toggle Enabled
-addons-unable-to-update-or-delete-addon = Unable to update or delete add-on. Please start Anki while holding down the shift key to temporarily disable add-ons, then try again.  Debug info: { $val }
+addons-unable-to-update-or-delete-addon = Unable to update or delete add-on. Please start Simple SRS while holding down the shift key to temporarily disable add-ons, then try again.  Debug info: { $val }
 addons-unknown-error = Unknown error: { $val }
 addons-view-addon-page = View Add-on Page
 addons-view-files = View Files
