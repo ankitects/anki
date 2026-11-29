@@ -603,6 +603,8 @@ class AnkiQt(QMainWindow):
         self.unloadProfile(self.showProfileManager)
 
     def cleanupAndExit(self) -> None:
+        if hotkeys := getattr(self, "pin_to_top_hotkeys", None):
+            hotkeys.remove()
         self.errorHandler.unload()
         self.mediaServer.shutdown()
         # Rust background jobs are not awaited implicitly
@@ -984,6 +986,99 @@ title="{}" {}>{}</button>""".format(
                 webview.force_load_hack()
 
         gui_hooks.card_review_webview_did_init(self.web, AnkiWebViewKind.MAIN)
+
+        self.setup_pin_to_top()
+
+    # Pin to top
+    ##########################################################################
+    # Keeps the window above other windows and, while enabled, intercepts the
+    # configured keys system-wide. Off by default; see aqt.pin_to_top.
+
+    def setup_pin_to_top(self) -> None:
+        from aqt.pin_to_top import GlobalReviewHotkeys, load_settings
+
+        self.pin_to_top_hotkeys = GlobalReviewHotkeys(self)
+        if load_settings(self.pm).enabled:
+            # only touch the native window when the user asked us to
+            self._apply_always_on_top(True)
+            self.pin_to_top_hotkeys.reload()
+
+    def pin_to_top_enabled(self) -> bool:
+        from aqt.pin_to_top import load_settings
+
+        return load_settings(self.pm).enabled
+
+    def apply_pin_to_top_settings(self, settings: Any) -> None:
+        """Store the settings from the dialog and act on them."""
+        from aqt.pin_to_top import save_settings
+
+        was_enabled = self.pin_to_top_enabled()
+        save_settings(self.pm, settings)
+        self.pm.save()
+        if settings.enabled != was_enabled:
+            self._apply_always_on_top(settings.enabled)
+            self.toolbar.set_pin_visible(settings.enabled)
+            tooltip(
+                tr.qt_misc_pin_to_top_pinned()
+                if settings.enabled
+                else tr.qt_misc_pin_to_top_unpinned(),
+                period=1500,
+            )
+        if hotkeys := getattr(self, "pin_to_top_hotkeys", None):
+            hotkeys.reload()
+
+    def on_pin_to_top(self) -> None:
+        from aqt.pin_to_top import open_pin_to_top_dialog
+
+        open_pin_to_top_dialog(self)
+
+    def _apply_always_on_top(self, on: bool) -> None:
+        if is_win and self._set_always_on_top_natively(on):
+            return
+        # Changing the flag recreates the native window, so only do it where
+        # there is no cheaper option.
+        was_visible = self.isVisible()
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, on)
+        if was_visible:
+            self.show()
+
+    def _set_always_on_top_natively(self, on: bool) -> bool:
+        """Ask Windows to (un)set topmost, leaving the embedded webviews alone."""
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            hwnd_topmost = wintypes.HWND(-1)
+            hwnd_notopmost = wintypes.HWND(-2)
+            swp_nosize = 0x0001
+            swp_nomove = 0x0002
+            swp_noactivate = 0x0010
+
+            user32 = ctypes.windll.user32
+            user32.SetWindowPos.argtypes = [
+                wintypes.HWND,
+                wintypes.HWND,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_uint,
+            ]
+            user32.SetWindowPos.restype = wintypes.BOOL
+            return bool(
+                user32.SetWindowPos(
+                    wintypes.HWND(int(self.winId())),
+                    hwnd_topmost if on else hwnd_notopmost,
+                    0,
+                    0,
+                    0,
+                    0,
+                    swp_nomove | swp_nosize | swp_noactivate,
+                )
+            )
+        except Exception as exc:
+            print(f"could not keep window on top natively: {exc}")
+            return False
 
     def closeAllWindows(self, onsuccess: Callable) -> None:
         aqt.dialogs.closeAll(onsuccess)
@@ -1472,6 +1567,9 @@ title="{}" {}>{}</button>""".format(
         rwkv_options = QAction(tr.qt_misc_rwkv_options_menu(), self)
         m.menuTools.insertAction(m.actionNoteTypes, rwkv_options)
         qconnect(rwkv_options.triggered, self.on_rwkv_options)
+        pin_to_top = QAction(tr.qt_misc_pin_to_top_menu(), self)
+        m.menuTools.insertAction(m.actionNoteTypes, pin_to_top)
+        qconnect(pin_to_top.triggered, self.on_pin_to_top)
         qconnect(m.action_check_for_updates.triggered, self.on_check_for_updates)
         qconnect(m.actionPreferences.triggered, self.onPrefs)
 
