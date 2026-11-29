@@ -12,11 +12,11 @@
 
     <!-- Widget -->
     <plurals name="widget_minimum_cards_due_notification_ticker_text">
-        <item quantity="one">%d AnkiDroid card due</item>
-        <item quantity="other">%d AnkiDroid cards due</item>
+        <item quantity="one">%d Simple SRS card due</item>
+        <item quantity="other">%d Simple SRS cards due</item>
     </plurals>
 
-    <string name="widget_small" comment="Label of the small ankidroid widget. This text can't be found directly in AnkiDroid">AnkiDroid small</string>
+    <string name="widget_small" comment="Label of the small ankidroid widget. This text can't be found directly in AnkiDroid">Simple SRS small</string>
 
     <plurals name="widget_cards_due">
         <item quantity="one">%d card due</item>
@@ -27,7 +27,7 @@
         <item quantity="other">%d minutes remaining</item>
     </plurals>
 
-    <string name="widget_add_note_button">Add new AnkiDroid note</string>
+    <string name="widget_add_note_button">Add new Simple SRS note</string>
     <string name="deck_picker_widget_description" comment="Title of the Deck Picker Widget. Displayed to the user in Android's Widget Selection menu">Deck Picker</string>
     <string name="card_analysis_extra_widget_description">Card Analysis</string>
 

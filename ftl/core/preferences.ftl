@@ -1,7 +1,7 @@
 preferences-automatically-sync-on-profile-openclose = Automatically sync on profile open/close
 preferences-backups = Backups
 preferences-change-deck-depending-on-note-type = Change deck depending on note type
-preferences-changes-will-take-effect-when-you = Changes will take effect when you restart Anki.
+preferences-changes-will-take-effect-when-you = Changes will take effect when you restart Simple SRS.
 preferences-hours-past-midnight = hours past midnight
 preferences-language = Language
 preferences-interrupt-current-audio-when-answering = Interrupt current audio when answering
@@ -16,7 +16,7 @@ preferences-paste-without-shift-key-strips-formatting = Paste without shift key 
 preferences-generate-latex-images-automatically = Generate LaTeX images (security risk)
 preferences-latex-generation-disabled = LaTeX image generation is disabled in the preferences.
 preferences-periodically-sync-media = Periodically sync media
-preferences-please-restart-anki-to-complete-language = Please restart Anki to complete language change.
+preferences-please-restart-anki-to-complete-language = Please restart Simple SRS to complete language change.
 preferences-preferences = Preferences
 preferences-scheduling = Scheduling
 preferences-show-learning-cards-with-larger-steps = Show learning cards with larger steps before reviews
@@ -24,7 +24,7 @@ preferences-show-next-review-time-above-answer = Show next review time above ans
 preferences-spacebar-rates-card = Spacebar (or enter) also answers card
 preferences-show-play-buttons-on-cards-with = Show play buttons on cards with audio
 preferences-show-remaining-card-count = Show remaining card count
-preferences-some-settings-will-take-effect-after = Some settings will take effect after you restart Anki.
+preferences-some-settings-will-take-effect-after = Some settings will take effect after you restart Simple SRS.
 preferences-tab-synchronisation = Synchronization
 preferences-synchronize-audio-and-images-too = Synchronize audio and images too
 preferences-login-successful-sync-now = Log-in successful. Save preferences and sync now?
@@ -45,8 +45,8 @@ preferences-check-for-updates = Check for program updates
 preferences-check-for-addon-updates = Check for add-on updates
 preferences-ignore-accents-in-search = Ignore accents in search (slower)
 preferences-backup-explanation =
-    Anki periodically backs up your collection. After backups are more than 2 days old,
-    Anki will start removing some of them to free up disk space.
+    Simple SRS periodically backs up your collection. After backups are more than 2 days old,
+    Simple SRS will start removing some of them to free up disk space.
 preferences-daily-backups = Daily backups to keep:
 preferences-weekly-backups = Weekly backups to keep:
 preferences-monthly-backups = Monthly backups to keep:

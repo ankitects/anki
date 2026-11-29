@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Anki Time APK: AnkiDroid ("Android Fork") on top of this repository's Rust core
+# Builds the Simple SRS APK: AnkiDroid ("Android Fork") on top of this repository's Rust core
 # (rslib, with the RWKV time budgets), via AnkiDroid's backend (Anki-Android-Backend).
 #
 # Usage: "Android Fork/fork/build-apk.sh" [work dir]   (default work dir: out/android)
@@ -101,13 +101,13 @@ fi
     ./gradlew :AnkiDroid:assembleFullRelease \
         "-PabiFilter=$ABI" \
         -PcustomSuffix=timefork \
-        "-PcustomName=Anki Time" \
+        "-PcustomName=Simple SRS" \
         -PforkAcraUrl=https://localhost.invalid/acra \
         "-PforkCommitHash=$(git -C "$REPO" rev-parse HEAD)" \
         "${VERSION_ARGS[@]}"
 )
 
 mkdir -p "$WORK/apk"
-OUT=$WORK/apk/AnkiTime-$ABI.apk
+OUT=$WORK/apk/SimpleSRS-$ABI.apk
 cp "$APP/AnkiDroid/build/outputs/apk/full/release/AnkiDroid-full-$ABI-release.apk" "$OUT"
 echo "*** Built $OUT"
