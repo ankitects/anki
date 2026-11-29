@@ -51,6 +51,18 @@ const viteConfig = defineViteConfig({
             csp: { mode: "hash", directives: { "script-src": ["self"] } },
         }),
         svg({ svgoOptions: { plugins: [{ name: "cleanupIds", params: { remove: false } }] } }),
+        // Lightning CSS doesn't have OpenBSD support; instead, override SvelteKit's
+        // resolved configuration to use esbuild for CSS minification.
+        process.platform === "openbsd" && {
+            name: "openbsd-css-minify",
+            enforce: "post",
+            configResolved(config) {
+                config.build.cssMinify = "esbuild";
+                for (const environment of Object.values(config.environments)) {
+                    environment.build.cssMinify = "esbuild";
+                }
+            },
+        },
     ],
     cacheDir: "../node_modules/.vite",
     build: {
