@@ -69,6 +69,8 @@ pub(crate) struct TimeBudgetConfig {
     pub max_reviews_per_card: u32,
     pub min_dr: u32,
     pub max_dr: u32,
+    pub ideal_min: u32,
+    pub ideal_max: u32,
     /// Which group of cards is shown first.
     pub order: Vec<CardGroup>,
     /// Stop introducing new cards at the daily new card limits of the deck
@@ -111,6 +113,8 @@ impl Default for TimeBudgetConfig {
             max_reviews_per_card: defaults.max_reviews_per_card,
             min_dr: defaults.min_dr,
             max_dr: defaults.max_dr,
+            ideal_min: defaults.ideal_min,
+            ideal_max: defaults.ideal_max,
             order: DEFAULT_ORDER.to_vec(),
             limit_new_cards: defaults.limit_new_cards,
         }
@@ -153,6 +157,10 @@ pub(crate) struct DeckOverrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_dr: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub ideal_min: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ideal_max: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub limit_new_cards: Option<bool>,
     /// Which group of cards this deck shows first.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -184,6 +192,8 @@ impl TimeBudgetConfig {
                 .unwrap_or(self.max_reviews_per_card),
             min_dr: overrides.min_dr.unwrap_or(self.min_dr),
             max_dr: overrides.max_dr.unwrap_or(self.max_dr),
+            ideal_min: overrides.ideal_min.unwrap_or(self.ideal_min),
+            ideal_max: overrides.ideal_max.unwrap_or(self.ideal_max),
             order: complete_order(overrides.order.as_deref().unwrap_or(&self.order)),
             limit_new_cards: overrides.limit_new_cards.unwrap_or(self.limit_new_cards),
         })
@@ -210,6 +220,11 @@ pub(crate) struct DeckTimeBudget {
     pub min_dr: u32,
     /// Percent. Only cards below this are shown.
     pub max_dr: u32,
+    /// Percent. The band inside [min_dr, max_dr] that retention is meant to
+    /// sit in, shown on the Retention Over Time graph. Does not affect which
+    /// cards a session shows.
+    pub ideal_min: u32,
+    pub ideal_max: u32,
     pub order: Vec<CardGroup>,
     /// New cards stop at the daily new card limits.
     pub limit_new_cards: bool,
@@ -223,6 +238,8 @@ impl Default for DeckTimeBudget {
             max_reviews_per_card: 3,
             min_dr: 60,
             max_dr: 95,
+            ideal_min: 80,
+            ideal_max: 90,
             order: DEFAULT_ORDER.to_vec(),
             limit_new_cards: true,
         }
@@ -236,6 +253,16 @@ impl DeckTimeBudget {
 
     fn budget_secs(&self) -> i64 {
         self.minutes as i64 * 60
+    }
+
+    /// The ideal band, held inside [min_dr, max_dr] and in order, so the
+    /// shading on the Retention Over Time graph stays coherent however the
+    /// settings were left.
+    pub(crate) fn ideal_band(&self) -> (u32, u32) {
+        let low = self.min_dr.min(self.max_dr);
+        let ideal_min = self.ideal_min.clamp(low, self.max_dr);
+        let ideal_max = self.ideal_max.clamp(ideal_min, self.max_dr);
+        (ideal_min, ideal_max)
     }
 
     /// The recall below which cards are shown, given the time left.
@@ -1059,6 +1086,8 @@ mod test {
             max_reviews_per_card: budget.max_reviews_per_card,
             min_dr: budget.min_dr,
             max_dr: budget.max_dr,
+            ideal_min: budget.ideal_min,
+            ideal_max: budget.ideal_max,
             order: budget.order,
             limit_new_cards: budget.limit_new_cards,
         };
@@ -1163,6 +1192,8 @@ mod test {
                 // are ignored
                 min_dr: 60,
                 max_dr: 90,
+                ideal_min: 80,
+                ideal_max: 90,
                 order: DEFAULT_ORDER.to_vec(),
                 limit_new_cards: true,
             }
@@ -1179,7 +1210,8 @@ mod test {
         let config: TimeBudgetConfig = serde_json::from_str(
             r#"{"decks": {
                   "1": {"minutes": 30, "overrides": {
-                          "maxReviewsPerCard": 1, "minDr": 50, "limitNewCards": false,
+                          "maxReviewsPerCard": 1, "minDr": 50, "idealMax": 85,
+                          "limitNewCards": false,
                           "order": ["new", "reReview"],
                           "weekdayMinutes": [13, 20, 20, 20, 20, 30, 30]}},
                   "2": {"minutes": 30}},
@@ -1197,6 +1229,9 @@ mod test {
                 min_dr: 50,
                 // unset: the shared maximum still applies
                 max_dr: 90,
+                // unset: the shared (here default) ideal minimum applies
+                ideal_min: 80,
+                ideal_max: 85,
                 // the deck's own order, with the group it leaves out last
                 order: vec![CardGroup::New, CardGroup::ReReview, CardGroup::FirstReview],
                 limit_new_cards: false,
@@ -1210,6 +1245,7 @@ mod test {
             (plain.minutes, plain.max_reviews_per_card, plain.min_dr),
             (30, 2, 60)
         );
+        assert_eq!(plain.ideal_band(), (80, 90));
         assert_eq!(plain.order, DEFAULT_ORDER.to_vec());
         // a week with fewer days than expected falls back to the deck's time
         let short: TimeBudgetConfig = serde_json::from_str(
@@ -1218,6 +1254,30 @@ mod test {
         .unwrap();
         assert_eq!(short.budget_for(DeckId(1), 0).unwrap().minutes, 10);
         assert_eq!(short.budget_for(DeckId(1), 3).unwrap().minutes, 45);
+    }
+
+    #[test]
+    fn the_ideal_band_is_held_inside_the_target() {
+        let band = |min_dr, max_dr, ideal_min, ideal_max| {
+            DeckTimeBudget {
+                min_dr,
+                max_dr,
+                ideal_min,
+                ideal_max,
+                ..Default::default()
+            }
+            .ideal_band()
+        };
+        // the defaults sit inside the default target
+        assert_eq!(band(60, 95, 80, 90), (80, 90));
+        // a band wider than the target is pulled in at both ends
+        assert_eq!(band(70, 85, 50, 99), (70, 85));
+        // a band entirely above the target collapses onto its top
+        assert_eq!(band(40, 60, 80, 90), (60, 60));
+        // out of order: the maximum follows the minimum
+        assert_eq!(band(60, 95, 90, 80), (90, 90));
+        // a target in the wrong order still gives a band inside it
+        assert_eq!(band(95, 60, 80, 90), (60, 60));
     }
 
     #[test]
@@ -1569,9 +1629,14 @@ mod test {
                 .graph_data_for_search(search, 30)?
                 .retention_over_time
                 .unwrap();
-            Ok((retention.target_min, retention.target_max))
+            Ok((
+                retention.target_min,
+                retention.target_max,
+                retention.ideal_min,
+                retention.ideal_max,
+            ))
         };
-        assert_eq!(band(&mut col, "deck:current")?, (None, None));
+        assert_eq!(band(&mut col, "deck:current")?, (None, None, None, None));
 
         set_budget(
             &mut col,
@@ -1582,9 +1647,28 @@ mod test {
                 ..Default::default()
             },
         );
-        assert_eq!(band(&mut col, "deck:current")?, (Some(0.7), Some(0.9)));
+        assert_eq!(
+            band(&mut col, "deck:current")?,
+            (Some(0.7), Some(0.9), Some(0.8), Some(0.9))
+        );
+        // an ideal band outside the target is held inside it
+        set_budget(
+            &mut col,
+            parent.id,
+            DeckTimeBudget {
+                min_dr: 70,
+                max_dr: 85,
+                ideal_min: 60,
+                ideal_max: 95,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            band(&mut col, "deck:current")?,
+            (Some(0.7), Some(0.85), Some(0.7), Some(0.85))
+        );
         // the whole collection is not covered by one budget
-        assert_eq!(band(&mut col, "")?, (None, None));
+        assert_eq!(band(&mut col, "")?, (None, None, None, None));
         Ok(())
     }
 

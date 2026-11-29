@@ -22,6 +22,19 @@ const val DEFAULT_MINUTES = 30
 const val DEFAULT_MAX_REVIEWS_PER_CARD = 3
 const val DEFAULT_MIN_DR = 60
 const val DEFAULT_MAX_DR = 95
+const val DEFAULT_IDEAL_MIN = 80
+const val DEFAULT_IDEAL_MAX = 90
+
+/** Days of the week a deck can set its own time for, Monday first. */
+const val WEEKDAYS = 7
+
+// The ranges the dialogs accept, matching qt/aqt/time_budget.py. Every setting starts at 1.
+const val MAX_MINUTES = 24 * 60
+const val MAX_REVIEWS_LIMIT = 99
+const val MIN_DR_LIMIT = 99
+const val MAX_DR_LIMIT = 100
+const val IDEAL_MIN_LIMIT = 99
+const val IDEAL_MAX_LIMIT = 100
 
 /** Groups of cards a session draws from; see CardGroup in rslib/src/scheduler/time_budget. */
 enum class CardGroup(
@@ -42,15 +55,133 @@ enum class CardGroup(
     }
 }
 
+/**
+ * What one deck uses in place of the shared settings.
+ *
+ * An unset (null) field follows the shared setting. Keep the format in step with
+ * `DeckOverrides` in qt/aqt/time_budget.py and in rslib/src/scheduler/time_budget.
+ *
+ * @param unknown keys a newer version of the fork wrote that this one does not know, kept
+ *   verbatim so saving here does not drop them
+ */
+data class DeckOverrides(
+    val maxReviewsPerCard: Int? = null,
+    val minDr: Int? = null,
+    val maxDr: Int? = null,
+    val idealMin: Int? = null,
+    val idealMax: Int? = null,
+    val limitNewCards: Boolean? = null,
+    /** Which group of cards this deck shows first. */
+    val order: List<CardGroup>? = null,
+    /**
+     * Study time for each day of the week, Monday first, in place of the deck's single daily
+     * time, which stays as the fallback for a day this does not cover.
+     */
+    val weekdayMinutes: List<Int>? = null,
+    val unknown: String? = null,
+) {
+    /** Whether the deck replaces any of the shared settings. */
+    fun anySet(): Boolean =
+        maxReviewsPerCard != null ||
+            minDr != null ||
+            maxDr != null ||
+            idealMin != null ||
+            idealMax != null ||
+            limitNewCards != null ||
+            order != null ||
+            weekdayMinutes != null
+
+    /** Nothing to write: the deck follows every shared setting and kept no unknown keys. */
+    fun isEmpty(): Boolean = !anySet() && unknown == null
+
+    /** The least and most time any day of the week is given. */
+    fun minutesRange(): Pair<Int, Int>? =
+        weekdayMinutes
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { it.min() to it.max() }
+
+    /**
+     * Only the settings that are set, so an unset one keeps following the shared setting even
+     * in a version that does not know it.
+     */
+    fun toJson(): JSONObject {
+        val out = unknown?.let { JSONObject(it) } ?: JSONObject()
+        maxReviewsPerCard?.let { out.put("maxReviewsPerCard", it) }
+        minDr?.let { out.put("minDr", it) }
+        maxDr?.let { out.put("maxDr", it) }
+        idealMin?.let { out.put("idealMin", it) }
+        idealMax?.let { out.put("idealMax", it) }
+        limitNewCards?.let { out.put("limitNewCards", it) }
+        order?.let { groups -> out.put("order", JSONArray(groups.map { it.key })) }
+        weekdayMinutes?.let { out.put("weekdayMinutes", JSONArray(it)) }
+        return out
+    }
+
+    companion object {
+        private val KNOWN_KEYS =
+            listOf(
+                "maxReviewsPerCard",
+                "minDr",
+                "maxDr",
+                "idealMin",
+                "idealMax",
+                "limitNewCards",
+                "order",
+                "weekdayMinutes",
+            )
+
+        fun fromJson(data: JSONObject): DeckOverrides {
+            val unknown = JSONObject(data.toString())
+            for (key in KNOWN_KEYS) {
+                unknown.remove(key)
+            }
+            return DeckOverrides(
+                maxReviewsPerCard = data.optIntOrNull("maxReviewsPerCard"),
+                minDr = data.optIntOrNull("minDr"),
+                maxDr = data.optIntOrNull("maxDr"),
+                idealMin = data.optIntOrNull("idealMin"),
+                idealMax = data.optIntOrNull("idealMax"),
+                limitNewCards = if (data.isNull("limitNewCards")) null else data.optBoolean("limitNewCards"),
+                order =
+                    data.optJSONArray("order")?.let { array ->
+                        CardGroup.completeOrder(
+                            (0 until array.length()).mapNotNull { CardGroup.fromKey(array.optString(it)) },
+                        )
+                    },
+                weekdayMinutes = data.optJSONArray("weekdayMinutes")?.let { array -> parseWeekdayMinutes(array) },
+                unknown = unknown.takeIf { it.length() > 0 }?.toString(),
+            )
+        }
+
+        /** The times for the week, or null if any of them is not a number. */
+        private fun parseWeekdayMinutes(array: JSONArray): List<Int>? {
+            val minutes = mutableListOf<Int>()
+            for (index in 0 until minOf(array.length(), WEEKDAYS)) {
+                minutes.add(array.optIntOrNull(index) ?: return null)
+            }
+            return minutes
+        }
+    }
+}
+
+/** The number at [key], or null if it is missing or not a number. */
+private fun JSONObject.optIntOrNull(key: String): Int? = asInt(opt(key))
+
+/** The number at [index], or null if it is missing or not a number. */
+private fun JSONArray.optIntOrNull(index: Int): Int? = asInt(opt(index))
+
+private fun asInt(value: Any?): Int? =
+    when (value) {
+        is Number -> value.toInt()
+        is String -> value.trim().toIntOrNull()
+        else -> null
+    }
+
 data class DeckBudget(
     val enabled: Boolean = true,
     val minutes: Int = DEFAULT_MINUTES,
-    /**
-     * The settings this deck uses in place of the shared ones, as the raw JSON object the
-     * backend reads (rslib's `DeckOverrides`). This dialog does not edit them yet, so they are
-     * kept verbatim rather than parsed, and saving here never drops what the desktop set.
-     */
-    val overrides: String? = null,
+    /** The settings this deck uses in place of the shared ones. */
+    val overrides: DeckOverrides = DeckOverrides(),
 )
 
 /** The time per deck, and the limits shared by all enabled decks. */
@@ -59,6 +190,12 @@ data class TimeBudgetSettings(
     val maxReviewsPerCard: Int = DEFAULT_MAX_REVIEWS_PER_CARD,
     val minDr: Int = DEFAULT_MIN_DR,
     val maxDr: Int = DEFAULT_MAX_DR,
+    /**
+     * The band inside [minDr], [maxDr] that retention is meant to sit in, shaded on the
+     * Retention Over Time graph. Does not affect which cards a session shows.
+     */
+    val idealMin: Int = DEFAULT_IDEAL_MIN,
+    val idealMax: Int = DEFAULT_IDEAL_MAX,
     val order: List<CardGroup> = CardGroup.DEFAULT_ORDER,
     /** Stop new cards at the daily new card limits of the deck and its subdecks. */
     val limitNewCards: Boolean = true,
@@ -71,7 +208,10 @@ data class TimeBudgetSettings(
         val decksJson = JSONObject()
         for ((did, deck) in decks) {
             val deckJson = JSONObject().put("enabled", deck.enabled).put("minutes", deck.minutes)
-            deck.overrides?.let { deckJson.put("overrides", JSONObject(it)) }
+            // left out entirely when the deck follows every shared setting
+            if (!deck.overrides.isEmpty()) {
+                deckJson.put("overrides", deck.overrides.toJson())
+            }
             decksJson.put(did.toString(), deckJson)
         }
         return JSONObject(original.toString())
@@ -79,6 +219,8 @@ data class TimeBudgetSettings(
             .put("maxReviewsPerCard", maxReviewsPerCard)
             .put("minDr", minDr)
             .put("maxDr", maxDr)
+            .put("idealMin", idealMin)
+            .put("idealMax", idealMax)
             .put("order", JSONArray(order.map { it.key }))
             .put("limitNewCards", limitNewCards)
     }
@@ -94,7 +236,7 @@ data class TimeBudgetSettings(
                         DeckBudget(
                             enabled = deck.optBoolean("enabled", true),
                             minutes = deck.optInt("minutes", DEFAULT_MINUTES),
-                            overrides = deck.optJSONObject("overrides")?.toString(),
+                            overrides = DeckOverrides.fromJson(deck.optJSONObject("overrides") ?: JSONObject()),
                         )
                 }
             }
@@ -107,6 +249,8 @@ data class TimeBudgetSettings(
                 maxReviewsPerCard = data.optInt("maxReviewsPerCard", DEFAULT_MAX_REVIEWS_PER_CARD),
                 minDr = data.optInt("minDr", DEFAULT_MIN_DR),
                 maxDr = data.optInt("maxDr", DEFAULT_MAX_DR),
+                idealMin = data.optInt("idealMin", DEFAULT_IDEAL_MIN),
+                idealMax = data.optInt("idealMax", DEFAULT_IDEAL_MAX),
                 order = CardGroup.completeOrder(order),
                 limitNewCards = data.optBoolean("limitNewCards", true),
             )

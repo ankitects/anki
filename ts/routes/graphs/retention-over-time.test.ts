@@ -43,12 +43,27 @@ describe("rollingRetention", () => {
 });
 
 describe("targetBand", () => {
+    const data = (retentionOverTime: object) => ({ retentionOverTime }) as unknown as GraphsResponse;
+
     test("needs both ends", () => {
-        const data = (retentionOverTime: object) => ({ retentionOverTime }) as unknown as GraphsResponse;
+        expect(targetBand(data({ days: {} }))).toBeUndefined();
+        expect(targetBand(data({ days: {}, targetMin: 0.6 }))).toBeUndefined();
+    });
+
+    test("carries the ideal band inside the target", () => {
+        expect(
+            targetBand(
+                data({ days: {}, targetMin: 0.6, targetMax: 0.95, idealMin: 0.8, idealMax: 0.9 }),
+            ),
+        ).toEqual({ min: 0.6, max: 0.95, idealMin: 0.8, idealMax: 0.9 });
+    });
+
+    test("without an ideal band the whole target is the ideal one", () => {
         expect(targetBand(data({ days: {}, targetMin: 0.6, targetMax: 0.95 }))).toEqual({
             min: 0.6,
             max: 0.95,
+            idealMin: 0.6,
+            idealMax: 0.95,
         });
-        expect(targetBand(data({ days: {} }))).toBeUndefined();
     });
 });

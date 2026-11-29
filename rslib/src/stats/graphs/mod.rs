@@ -43,8 +43,12 @@ impl Collection {
                 guard.col.active_time_budget(deck_id)?,
                 data.retention_over_time.as_mut(),
             ) {
-                retention.target_min = Some(active.budget.min_dr.min(100) as f32 / 100.0);
-                retention.target_max = Some(active.budget.max_dr.min(100) as f32 / 100.0);
+                let percent = |value: u32| Some(value.min(100) as f32 / 100.0);
+                let (ideal_min, ideal_max) = active.budget.ideal_band();
+                retention.target_min = percent(active.budget.min_dr);
+                retention.target_max = percent(active.budget.max_dr);
+                retention.ideal_min = percent(ideal_min);
+                retention.ideal_max = percent(ideal_max);
             }
         }
         Ok(data)

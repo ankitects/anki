@@ -43,6 +43,8 @@ def test_settings_round_trip_with_shared_limits() -> None:
             "maxReviewsPerCard": 3,
             "minDr": 70,
             "maxDr": 95,
+            "idealMin": 80,
+            "idealMax": 90,
             "order": ["firstReview", "new", "reReview"],
             "limitNewCards": True,
         }
@@ -63,6 +65,7 @@ def test_deck_overrides_round_trip() -> None:
 
         overrides = DeckOverrides(
             min_dr=50,
+            ideal_max=85,
             limit_new_cards=False,
             order=["new", "reReview", "firstReview"],
             weekday_minutes=[13, 20, 20, 20, 20, 30, 30],
@@ -73,6 +76,7 @@ def test_deck_overrides_round_trip() -> None:
         # only the settings that are set are written
         assert col.get_config("rwkvTimeBudget")["decks"][str(parent)]["overrides"] == {
             "minDr": 50,
+            "idealMax": 85,
             "limitNewCards": False,
             "order": ["new", "reReview", "firstReview"],
             "weekdayMinutes": [13, 20, 20, 20, 20, 30, 30],
@@ -96,6 +100,74 @@ def test_deck_overrides_round_trip() -> None:
             {"decks": {str(parent): {"enabled": True, "minutes": 30, "minDr": 10}}},
         )
         assert not load_settings(col).decks[parent].overrides.any_set()
+    finally:
+        col.close()
+
+
+def test_unknown_override_keys_survive_a_save() -> None:
+    """A newer version of the fork is where new settings land first, so
+    saving here must not drop the ones this version does not know."""
+    col = _collection()
+    try:
+        parent = DeckId(col.decks.id("Languages"))
+        col.set_config(
+            "rwkvTimeBudget",
+            {
+                "decks": {
+                    str(parent): {
+                        "enabled": True,
+                        "minutes": 30,
+                        "overrides": {"minDr": 50, "somethingNewer": 7},
+                    }
+                },
+                "anUnknownSharedSetting": True,
+            },
+        )
+        loaded = load_settings(col)
+        overrides = loaded.decks[parent].overrides
+        assert overrides.min_dr == 50
+        assert overrides.unknown == {"somethingNewer": 7}
+        # the settings this version knows about are written as usual, and the
+        # unknown per-deck key comes along
+        save_settings(col, loaded)
+        assert col.get_config("rwkvTimeBudget")["decks"][str(parent)]["overrides"] == {
+            "minDr": 50,
+            "somethingNewer": 7,
+        }
+
+        # an unknown key alone overrides nothing this version shows, but is
+        # still written, so the overrides object is not dropped
+        only_unknown = DeckOverrides.from_json({"somethingNewer": 7})
+        assert not only_unknown.any_set()
+        assert only_unknown.to_json() == {"somethingNewer": 7}
+        save_settings(
+            col, TimeBudgetSettings(decks={parent: DeckBudget(overrides=only_unknown)})
+        )
+        assert col.get_config("rwkvTimeBudget")["decks"][str(parent)]["overrides"] == {
+            "somethingNewer": 7
+        }
+    finally:
+        col.close()
+
+
+def test_ideal_band_round_trip() -> None:
+    col = _collection()
+    try:
+        parent = DeckId(col.decks.id("Languages"))
+        # the defaults, which sit inside the default target band
+        assert (load_settings(col).ideal_min, load_settings(col).ideal_max) == (80, 90)
+        save_settings(
+            col,
+            TimeBudgetSettings(
+                decks={parent: DeckBudget(overrides=DeckOverrides(ideal_min=75))},
+                ideal_min=70,
+                ideal_max=85,
+            ),
+        )
+        stored = load_settings(col)
+        assert (stored.ideal_min, stored.ideal_max) == (70, 85)
+        assert stored.decks[parent].overrides.ideal_min == 75
+        assert stored.decks[parent].overrides.ideal_max is None
     finally:
         col.close()
 
