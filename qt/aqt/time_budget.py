@@ -146,9 +146,7 @@ class DeckOverrides:
             order=complete_order(order) if isinstance(order, list) else None,
             weekday_minutes=weekday_minutes,
             unknown={
-                key: value
-                for key, value in data.items()
-                if key not in cls.KNOWN_KEYS
+                key: value for key, value in data.items() if key not in cls.KNOWN_KEYS
             },
         )
 
