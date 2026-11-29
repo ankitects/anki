@@ -121,6 +121,17 @@ qt-misc-rwkv-options-menu = RWKV Options...
 qt-misc-rwkv-all-decks = Enable RWKV on all decks
 qt-misc-rwkv-all-decks-help = Without this, only decks with a time budget are studied with RWKV. With it, every other deck is too: its due cards are shown lowest predicted recall first, within the deck's usual daily limits.
 
+qt-misc-pin-to-top-title = Pin to Top
+qt-misc-pin-to-top-menu = Pin to Top...
+qt-misc-pin-to-top-enable = Enable pin to top window
+qt-misc-pin-to-top-enable-help = When pinned, Anki's window is shown on top of other windows, and the keys below are intercepted while you are reviewing, so you can grade the current card without leaving the application you are in.
+qt-misc-pin-to-top-keys = Keys
+qt-misc-pin-to-top-keys-unsupported = The keys are only intercepted on Windows. On this computer the window will still be shown on top.
+qt-misc-pin-to-top-no-modifier = A key without a modifier is taken from every application while you are reviewing. Add Ctrl, Alt or Shift to leave it alone elsewhere.
+qt-misc-pin-to-top-tooltip = Pinned on top - click to change
+qt-misc-pin-to-top-pinned = Window pinned on top
+qt-misc-pin-to-top-unpinned = Window unpinned
+
 ## deprecated- these strings will be removed in the future, and do not need
 ## to be translated
 

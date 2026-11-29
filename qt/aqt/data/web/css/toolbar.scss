@@ -51,6 +51,26 @@
     }
 }
 
+/* "Pin to top" indicator; only drawn while the window is pinned */
+.pin-item {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 10px;
+    color: var(--fg-link);
+    &.pin-hidden {
+        display: none;
+    }
+    &:hover {
+        text-decoration: none;
+        opacity: 0.85;
+    }
+    svg {
+        width: 16px;
+        height: 16px;
+        fill: currentColor;
+    }
+}
+
 body {
     margin: 0;
     padding: 0;

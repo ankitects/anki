@@ -565,6 +565,14 @@ create table if not exists profiles
     def set_answer_key(self, ease: int, key: str):
         self.meta.setdefault("answer_keys", self.default_answer_keys)[ease] = key
 
+    def pin_to_top_settings(self) -> dict[str, Any]:
+        """The local "Pin to Top" settings; see aqt.pin_to_top."""
+        stored = self.meta.get("pin_to_top")
+        return stored if isinstance(stored, dict) else {}
+
+    def set_pin_to_top_settings(self, settings: dict[str, Any]) -> None:
+        self.meta["pin_to_top"] = settings
+
     def hide_top_bar(self) -> bool:
         return self.meta.get("hide_top_bar", False)
 

@@ -16,6 +16,8 @@ from aqt.theme import theme_manager
 from aqt.utils import tr
 from aqt.webview import AnkiWebView, AnkiWebViewKind
 
+PIN_ICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>"""
+
 
 class HideMode(enum.IntEnum):
     FULLSCREEN = 0
@@ -397,12 +399,40 @@ class Toolbar:
         return self._process_tray_content(left_tray_content)
 
     def _right_tray_content(self) -> str:
-        right_tray_content: list[str] = []
+        right_tray_content: list[str] = [self._create_pin_link()]
         gui_hooks.top_toolbar_will_set_right_tray_content(right_tray_content, self)
         return self._process_tray_content(right_tray_content)
 
     def _process_tray_content(self, content: list[str]) -> str:
         return "\n".join(f"""<div class="tray-item">{item}</div>""" for item in content)
+
+    # Pin to top
+    ######################################################################
+    # Only shown while the window is pinned; clicking it opens the settings.
+
+    def _create_pin_link(self) -> str:
+        label = "pin"
+        self.link_handlers[label] = self._pinLinkHandler
+        shown = self.mw.pin_to_top_enabled()
+        name = tr.qt_misc_pin_to_top_tooltip()
+
+        return f"""
+<a class="hitem pin-item{"" if shown else " pin-hidden"}" tabindex="-1" id="{label}"
+   aria-label="{name}" title="{name}" href=# onclick="return pycmd('{label}')"
+>{PIN_ICON}</a>"""
+
+    def set_pin_visible(self, shown: bool) -> None:
+        self.web.eval(
+            f"""
+(() => {{
+    const pin = document.getElementById("pin");
+    if (!pin) {{ return; }}
+    pin.classList.toggle("pin-hidden", {"false" if shown else "true"});
+}})();"""
+        )
+
+    def _pinLinkHandler(self) -> None:
+        self.mw.on_pin_to_top()
 
     # Sync
     ######################################################################
