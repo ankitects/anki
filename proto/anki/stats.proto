@@ -186,6 +186,10 @@ message GraphsResponse {
     // covers the current deck, when the stats show the current deck.
     optional float target_min = 2;
     optional float target_max = 3;
+    // The band inside the target that retention is meant to sit in, shaded
+    // more strongly. Always within [target_min, target_max].
+    optional float ideal_min = 4;
+    optional float ideal_max = 5;
   }
 
   Buttons buttons = 1;

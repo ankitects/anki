@@ -40,7 +40,9 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
     <svg bind:this={svg} viewBox={`0 0 ${bounds.width} ${bounds.height}`}>
         <rect class="band-above" />
-        <rect class="band-target" />
+        <rect class="band-target-high" />
+        <rect class="band-ideal" />
+        <rect class="band-target-low" />
         <rect class="band-below" />
         <path class="retention-line" />
         <HoverColumns />
@@ -75,7 +77,9 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
     $below: #ef4444;
 
     .band-above,
-    .band-target,
+    .band-target-high,
+    .band-ideal,
+    .band-target-low,
     .band-below {
         fill-opacity: 0.15;
         pointer-events: none;
@@ -83,8 +87,15 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
     .band-above {
         fill: $above;
     }
-    .band-target {
+    .band-ideal {
         fill: $target;
+    }
+    // the rest of the target band, either side of the ideal one: the same
+    // green, paler
+    .band-target-high,
+    .band-target-low {
+        fill: $target;
+        fill-opacity: 0.06;
     }
     .band-below {
         fill: $below;

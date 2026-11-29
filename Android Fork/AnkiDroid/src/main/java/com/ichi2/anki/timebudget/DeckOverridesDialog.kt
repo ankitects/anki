@@ -25,8 +25,8 @@ import java.util.Calendar
  *
  * @param shared the shared settings as they stand in the time budget dialog
  * @param minutes the deck's single daily time, which seeds the week's times until they are set
- * @param flagMinAboveMax open with the minimum DR flagged, for a deck whose band no longer fits
- *   the shared one
+ * @param flagBand open with this band flagged, for a deck whose ends no longer fit the shared
+ *   ones
  */
 internal fun showDeckOverridesDialog(
     context: Context,
@@ -34,7 +34,7 @@ internal fun showDeckOverridesDialog(
     overrides: DeckOverrides,
     shared: TimeBudgetSettings,
     minutes: Int,
-    flagMinAboveMax: Boolean = false,
+    flagBand: RetentionBand? = null,
     onBack: (DeckOverrides) -> Unit,
 ) {
     val page = DeckOverridesPage(context, overrides, shared, minutes)
@@ -55,7 +55,7 @@ internal fun showDeckOverridesDialog(
             dialog.dismiss()
             onBack(updated)
         }
-        if (flagMinAboveMax) page.flagMinAboveMax()
+        if (flagBand != null) page.flagOutOfOrder(flagBand)
     }
     dialog.show()
 }
@@ -82,6 +82,8 @@ private class DeckOverridesPage(
     private lateinit var maxReviews: OverrideRow
     private lateinit var minDr: OverrideRow
     private lateinit var maxDr: OverrideRow
+    private lateinit var idealMin: OverrideRow
+    private lateinit var idealMax: OverrideRow
     private lateinit var overrideLimitNewCards: CheckBox
     private lateinit var limitNewCards: CheckBox
     private lateinit var overrideOrder: CheckBox
@@ -121,7 +123,23 @@ private class DeckOverridesPage(
                 shared.maxDr,
                 MAX_DR_LIMIT,
             )
-        for (setting in listOf(maxReviews, minDr, maxDr)) {
+        idealMin =
+            numberRow(
+                R.string.time_budget_ideal_min,
+                R.string.time_budget_help_ideal_min,
+                overrides.idealMin,
+                shared.idealMin,
+                IDEAL_MIN_LIMIT,
+            )
+        idealMax =
+            numberRow(
+                R.string.time_budget_ideal_max,
+                R.string.time_budget_help_ideal_max,
+                overrides.idealMax,
+                shared.idealMax,
+                IDEAL_MAX_LIMIT,
+            )
+        for (setting in listOf(maxReviews, minDr, maxDr, idealMin, idealMax)) {
             content.addView(setting.view)
         }
 
@@ -235,12 +253,17 @@ private class DeckOverridesPage(
     }
 
     /**
-     * Flags the end of the retention band this deck overrides, which does not fit the other
-     * end: the deck's own, or the shared one it still follows.
+     * Flags the end of [band] this deck overrides, which does not fit the other end: the
+     * deck's own, or the shared one it still follows.
      */
-    fun flagMinAboveMax() {
-        val setting = if (minDr.override.isChecked) minDr else maxDr
-        setting.field.error = context.getString(R.string.time_budget_min_above_max)
+    fun flagOutOfOrder(band: RetentionBand) {
+        val (low, high, message) =
+            when (band) {
+                RetentionBand.DR -> Triple(minDr, maxDr, R.string.time_budget_min_above_max)
+                RetentionBand.IDEAL -> Triple(idealMin, idealMax, R.string.time_budget_ideal_min_above_max)
+            }
+        val setting = if (low.override.isChecked) low else high
+        setting.field.error = context.getString(message)
         setting.field.requestFocus()
     }
 
@@ -249,9 +272,15 @@ private class DeckOverridesPage(
         val maxReviewsValue = validate(maxReviews, R.string.time_budget_max_reviews, MAX_REVIEWS_LIMIT) ?: return null
         val minDrValue = validate(minDr, R.string.time_budget_min_dr, MIN_DR_LIMIT) ?: return null
         val maxDrValue = validate(maxDr, R.string.time_budget_max_dr, MAX_DR_LIMIT) ?: return null
+        val idealMinValue = validate(idealMin, R.string.time_budget_ideal_min, IDEAL_MIN_LIMIT) ?: return null
+        val idealMaxValue = validate(idealMax, R.string.time_budget_ideal_max, IDEAL_MAX_LIMIT) ?: return null
         // the end the deck does not override is the shared one
         if ((minDrValue.value ?: shared.minDr) > (maxDrValue.value ?: shared.maxDr)) {
-            flagMinAboveMax()
+            flagOutOfOrder(RetentionBand.DR)
+            return null
+        }
+        if ((idealMinValue.value ?: shared.idealMin) > (idealMaxValue.value ?: shared.idealMax)) {
+            flagOutOfOrder(RetentionBand.IDEAL)
             return null
         }
         var week: List<Int>? = null
@@ -266,6 +295,8 @@ private class DeckOverridesPage(
             maxReviewsPerCard = maxReviewsValue.value,
             minDr = minDrValue.value,
             maxDr = maxDrValue.value,
+            idealMin = idealMinValue.value,
+            idealMax = idealMaxValue.value,
             limitNewCards = if (overrideLimitNewCards.isChecked) limitNewCards.isChecked else null,
             order = if (overrideOrder.isChecked) CardGroup.completeOrder(order) else null,
             weekdayMinutes = week,

@@ -83,6 +83,9 @@ function gatherDays(data: GraphsResponse): Map<number, DayTotals> {
 export interface TargetBand {
     min: number;
     max: number;
+    /** The band inside [min, max] that retention is meant to sit in. */
+    idealMin: number;
+    idealMax: number;
 }
 
 /** The time budget's minimum and maximum desired retention, if any. */
@@ -91,7 +94,14 @@ export function targetBand(data: GraphsResponse): TargetBand | undefined {
     if (retention?.targetMin === undefined || retention.targetMax === undefined) {
         return undefined;
     }
-    return { min: retention.targetMin, max: retention.targetMax };
+    // an older collection has a target but no ideal band: then the whole
+    // target is the ideal one, as it used to be drawn
+    return {
+        min: retention.targetMin,
+        max: retention.targetMax,
+        idealMin: retention.idealMin ?? retention.targetMin,
+        idealMax: retention.idealMax ?? retention.targetMax,
+    };
 }
 
 function percent(value: number): string {
@@ -147,8 +157,8 @@ export function renderRetentionOverTime(
         )
         .attr("direction", "ltr");
 
-    // shade above the target (yellow), the target itself (green) and below
-    // it (red)
+    // shade above the target (yellow), the ideal band (green), the rest of
+    // the target either side of it (paler green) and below the target (red)
     const shade = (klass: string, top: number, bottom: number): void => {
         svg.select(`rect.${klass}`)
             .attr("display", band ? null : "none")
@@ -159,7 +169,9 @@ export function renderRetentionOverTime(
             .attr("height", band ? Math.max(0, y(bottom)! - y(top)!) : 0);
     };
     shade("band-above", 1, band?.max ?? 1);
-    shade("band-target", band?.max ?? 1, band?.min ?? 1);
+    shade("band-target-high", band?.max ?? 1, band?.idealMax ?? 1);
+    shade("band-ideal", band?.idealMax ?? 1, band?.idealMin ?? 1);
+    shade("band-target-low", band?.idealMin ?? 1, band?.min ?? 1);
     shade("band-below", band?.min ?? 1, yMin);
 
     const path = line<RetentionPoint>()

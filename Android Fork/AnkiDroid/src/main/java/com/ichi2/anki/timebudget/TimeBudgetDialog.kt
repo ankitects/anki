@@ -69,6 +69,8 @@ private class TimeBudgetDialog(
     private lateinit var maxReviews: EditText
     private lateinit var minDr: EditText
     private lateinit var maxDr: EditText
+    private lateinit var idealMin: EditText
+    private lateinit var idealMax: EditText
     private lateinit var limitNewCards: CheckBox
     private lateinit var orderList: LinearLayout
     private val order = settings.order.toMutableList()
@@ -147,6 +149,22 @@ private class TimeBudgetDialog(
         )
         advanced.addView(
             context.labelledField(context.getString(R.string.time_budget_max_dr), R.string.time_budget_help_max_dr, maxDr),
+        )
+        idealMin = context.numberField(settings.idealMin)
+        idealMax = context.numberField(settings.idealMax)
+        advanced.addView(
+            context.labelledField(
+                context.getString(R.string.time_budget_ideal_min),
+                R.string.time_budget_help_ideal_min,
+                idealMin,
+            ),
+        )
+        advanced.addView(
+            context.labelledField(
+                context.getString(R.string.time_budget_ideal_max),
+                R.string.time_budget_help_ideal_max,
+                idealMax,
+            ),
         )
         limitNewCards =
             CheckBox(context).apply {
@@ -245,6 +263,8 @@ private class TimeBudgetDialog(
             maxReviewsPerCard = maxReviews.intOr(settings.maxReviewsPerCard, 1, MAX_REVIEWS_LIMIT),
             minDr = minDr.intOr(settings.minDr, 1, MIN_DR_LIMIT),
             maxDr = maxDr.intOr(settings.maxDr, 1, MAX_DR_LIMIT),
+            idealMin = idealMin.intOr(settings.idealMin, 1, IDEAL_MIN_LIMIT),
+            idealMax = idealMax.intOr(settings.idealMax, 1, IDEAL_MAX_LIMIT),
             order = CardGroup.completeOrder(order),
             limitNewCards = limitNewCards.isChecked,
         )
@@ -259,7 +279,7 @@ private class TimeBudgetDialog(
     private fun showOverrides(
         did: DeckId,
         name: String,
-        flagMinAboveMax: Boolean = false,
+        flagBand: RetentionBand? = null,
     ) {
         showDeckOverridesDialog(
             context = context,
@@ -267,7 +287,7 @@ private class TimeBudgetDialog(
             overrides = overrides.getValue(did),
             shared = sharedFromDialog(),
             minutes = minutesOf(did),
-            flagMinAboveMax = flagMinAboveMax,
+            flagBand = flagBand,
         ) { updated ->
             overrides[did] = updated
             updateRow(did)
@@ -318,18 +338,40 @@ private class TimeBudgetDialog(
         val maxReviewsValue = advancedField(maxReviews, R.string.time_budget_max_reviews, 1, MAX_REVIEWS_LIMIT) ?: return null
         val minDrValue = advancedField(minDr, R.string.time_budget_min_dr, 1, MIN_DR_LIMIT) ?: return null
         val maxDrValue = advancedField(maxDr, R.string.time_budget_max_dr, 1, MAX_DR_LIMIT) ?: return null
-        if (minDrValue > maxDrValue) {
+        val idealMinValue = advancedField(idealMin, R.string.time_budget_ideal_min, 1, IDEAL_MIN_LIMIT) ?: return null
+        val idealMaxValue = advancedField(idealMax, R.string.time_budget_ideal_max, 1, IDEAL_MAX_LIMIT) ?: return null
+
+        /** Flags the low end of a band whose ends are the wrong way round. */
+        fun bandInOrder(
+            low: Int,
+            high: Int,
+            lowField: EditText,
+            message: Int,
+        ): Boolean {
+            if (low <= high) return true
             setAdvancedVisible(true)
-            minDr.error = context.getString(R.string.time_budget_min_above_max)
-            minDr.requestFocus()
+            lowField.error = context.getString(message)
+            lowField.requestFocus()
+            return false
+        }
+        if (!bandInOrder(minDrValue, maxDrValue, minDr, R.string.time_budget_min_above_max)) {
             return null
         }
-        // a deck that overrides only one end of the band can fall foul of a later change to
-        // the shared one
+        if (!bandInOrder(idealMinValue, idealMaxValue, idealMin, R.string.time_budget_ideal_min_above_max)) {
+            return null
+        }
+        // a deck that overrides only one end of a band can fall foul of a later change to the
+        // shared one
         for ((did, name) in decks) {
-            val deckOverrides = overrides.getValue(did)
-            if ((deckOverrides.minDr ?: minDrValue) > (deckOverrides.maxDr ?: maxDrValue)) {
-                showOverrides(did, name, flagMinAboveMax = true)
+            val deck = overrides.getValue(did)
+            val clash =
+                when {
+                    (deck.minDr ?: minDrValue) > (deck.maxDr ?: maxDrValue) -> RetentionBand.DR
+                    (deck.idealMin ?: idealMinValue) > (deck.idealMax ?: idealMaxValue) -> RetentionBand.IDEAL
+                    else -> null
+                }
+            if (clash != null) {
+                showOverrides(did, name, flagBand = clash)
                 return null
             }
         }
@@ -338,10 +380,21 @@ private class TimeBudgetDialog(
             maxReviewsPerCard = maxReviewsValue,
             minDr = minDrValue,
             maxDr = maxDrValue,
+            idealMin = idealMinValue,
+            idealMax = idealMaxValue,
             order = CardGroup.completeOrder(order),
             limitNewCards = limitNewCards.isChecked,
         )
     }
+}
+
+/** A retention band of two ends that must stay in order. */
+internal enum class RetentionBand {
+    /** The recall range cards are drawn from: Minimum and Maximum DR. */
+    DR,
+
+    /** The range retention is meant to sit in: Ideal min and Ideal max. */
+    IDEAL,
 }
 
 internal val CardGroup.label: Int

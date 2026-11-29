@@ -22,6 +22,8 @@ const val DEFAULT_MINUTES = 30
 const val DEFAULT_MAX_REVIEWS_PER_CARD = 3
 const val DEFAULT_MIN_DR = 60
 const val DEFAULT_MAX_DR = 95
+const val DEFAULT_IDEAL_MIN = 80
+const val DEFAULT_IDEAL_MAX = 90
 
 /** Days of the week a deck can set its own time for, Monday first. */
 const val WEEKDAYS = 7
@@ -31,6 +33,8 @@ const val MAX_MINUTES = 24 * 60
 const val MAX_REVIEWS_LIMIT = 99
 const val MIN_DR_LIMIT = 99
 const val MAX_DR_LIMIT = 100
+const val IDEAL_MIN_LIMIT = 99
+const val IDEAL_MAX_LIMIT = 100
 
 /** Groups of cards a session draws from; see CardGroup in rslib/src/scheduler/time_budget. */
 enum class CardGroup(
@@ -64,6 +68,8 @@ data class DeckOverrides(
     val maxReviewsPerCard: Int? = null,
     val minDr: Int? = null,
     val maxDr: Int? = null,
+    val idealMin: Int? = null,
+    val idealMax: Int? = null,
     val limitNewCards: Boolean? = null,
     /** Which group of cards this deck shows first. */
     val order: List<CardGroup>? = null,
@@ -79,6 +85,8 @@ data class DeckOverrides(
         maxReviewsPerCard != null ||
             minDr != null ||
             maxDr != null ||
+            idealMin != null ||
+            idealMax != null ||
             limitNewCards != null ||
             order != null ||
             weekdayMinutes != null
@@ -101,6 +109,8 @@ data class DeckOverrides(
         maxReviewsPerCard?.let { out.put("maxReviewsPerCard", it) }
         minDr?.let { out.put("minDr", it) }
         maxDr?.let { out.put("maxDr", it) }
+        idealMin?.let { out.put("idealMin", it) }
+        idealMax?.let { out.put("idealMax", it) }
         limitNewCards?.let { out.put("limitNewCards", it) }
         order?.let { groups -> out.put("order", JSONArray(groups.map { it.key })) }
         weekdayMinutes?.let { out.put("weekdayMinutes", JSONArray(it)) }
@@ -109,7 +119,16 @@ data class DeckOverrides(
 
     companion object {
         private val KNOWN_KEYS =
-            listOf("maxReviewsPerCard", "minDr", "maxDr", "limitNewCards", "order", "weekdayMinutes")
+            listOf(
+                "maxReviewsPerCard",
+                "minDr",
+                "maxDr",
+                "idealMin",
+                "idealMax",
+                "limitNewCards",
+                "order",
+                "weekdayMinutes",
+            )
 
         fun fromJson(data: JSONObject): DeckOverrides {
             val unknown = JSONObject(data.toString())
@@ -120,6 +139,8 @@ data class DeckOverrides(
                 maxReviewsPerCard = data.optIntOrNull("maxReviewsPerCard"),
                 minDr = data.optIntOrNull("minDr"),
                 maxDr = data.optIntOrNull("maxDr"),
+                idealMin = data.optIntOrNull("idealMin"),
+                idealMax = data.optIntOrNull("idealMax"),
                 limitNewCards = if (data.isNull("limitNewCards")) null else data.optBoolean("limitNewCards"),
                 order =
                     data.optJSONArray("order")?.let { array ->
@@ -169,6 +190,12 @@ data class TimeBudgetSettings(
     val maxReviewsPerCard: Int = DEFAULT_MAX_REVIEWS_PER_CARD,
     val minDr: Int = DEFAULT_MIN_DR,
     val maxDr: Int = DEFAULT_MAX_DR,
+    /**
+     * The band inside [minDr], [maxDr] that retention is meant to sit in, shaded on the
+     * Retention Over Time graph. Does not affect which cards a session shows.
+     */
+    val idealMin: Int = DEFAULT_IDEAL_MIN,
+    val idealMax: Int = DEFAULT_IDEAL_MAX,
     val order: List<CardGroup> = CardGroup.DEFAULT_ORDER,
     /** Stop new cards at the daily new card limits of the deck and its subdecks. */
     val limitNewCards: Boolean = true,
@@ -192,6 +219,8 @@ data class TimeBudgetSettings(
             .put("maxReviewsPerCard", maxReviewsPerCard)
             .put("minDr", minDr)
             .put("maxDr", maxDr)
+            .put("idealMin", idealMin)
+            .put("idealMax", idealMax)
             .put("order", JSONArray(order.map { it.key }))
             .put("limitNewCards", limitNewCards)
     }
@@ -220,6 +249,8 @@ data class TimeBudgetSettings(
                 maxReviewsPerCard = data.optInt("maxReviewsPerCard", DEFAULT_MAX_REVIEWS_PER_CARD),
                 minDr = data.optInt("minDr", DEFAULT_MIN_DR),
                 maxDr = data.optInt("maxDr", DEFAULT_MAX_DR),
+                idealMin = data.optInt("idealMin", DEFAULT_IDEAL_MIN),
+                idealMax = data.optInt("idealMax", DEFAULT_IDEAL_MAX),
                 order = CardGroup.completeOrder(order),
                 limitNewCards = data.optBoolean("limitNewCards", true),
             )

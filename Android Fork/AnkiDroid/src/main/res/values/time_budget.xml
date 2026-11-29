@@ -15,6 +15,11 @@
     <string name="time_budget_help_min_dr">Cards below this predicted recall are shown even after the time is used up.</string>
     <string name="time_budget_help_max_dr">Only cards below this predicted recall are shown. The session ends early when none are left.</string>
     <string name="time_budget_min_above_max">The minimum DR can\'t be higher than the maximum DR.</string>
+    <string name="time_budget_ideal_min">Ideal min</string>
+    <string name="time_budget_ideal_max">Ideal max</string>
+    <string name="time_budget_help_ideal_min">The predicted recall this deck is meant to stay above. Shaded on the Retention Over Time graph; it does not change which cards are shown.</string>
+    <string name="time_budget_help_ideal_max">The predicted recall this deck is meant to stay below. Shaded on the Retention Over Time graph; it does not change which cards are shown.</string>
+    <string name="time_budget_ideal_min_above_max">The ideal minimum can\'t be higher than the ideal maximum.</string>
     <string name="time_budget_out_of_range">%1$s must be between %2$d and %3$d.</string>
     <string name="time_budget_show_advanced">Show advanced settings</string>
     <string name="time_budget_hide_advanced">Hide advanced settings</string>

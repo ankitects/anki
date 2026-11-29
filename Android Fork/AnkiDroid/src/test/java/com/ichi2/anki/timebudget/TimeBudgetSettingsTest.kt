@@ -41,14 +41,17 @@ class TimeBudgetSettingsTest {
         val overrides =
             DeckOverrides(
                 minDr = 50,
+                idealMax = 85,
                 limitNewCards = false,
                 order = listOf(CardGroup.NEW_CARDS, CardGroup.RE_REVIEW, CardGroup.FIRST_REVIEW),
                 weekdayMinutes = listOf(13, 20, 20, 20, 20, 30, 30),
             )
         val written = settingsWith(overrides).deckJson().getJSONObject("overrides")
 
-        assertEquals(4, written.length(), "the settings that follow the shared ones are left out")
+        assertEquals(5, written.length(), "the settings that follow the shared ones are left out")
         assertEquals(50, written.getInt("minDr"))
+        assertEquals(85, written.getInt("idealMax"))
+        assertFalse(written.has("idealMin"), "the deck follows the shared ideal minimum")
         assertFalse(written.getBoolean("limitNewCards"))
         assertEquals(listOf("new", "reReview", "firstReview"), written.getJSONArray("order").toList())
         assertEquals(listOf(13, 20, 20, 20, 20, 30, 30), written.getJSONArray("weekdayMinutes").toList())
@@ -61,6 +64,8 @@ class TimeBudgetSettingsTest {
                 maxReviewsPerCard = 5,
                 minDr = 50,
                 maxDr = 90,
+                idealMin = 75,
+                idealMax = 85,
                 limitNewCards = false,
                 order = listOf(CardGroup.NEW_CARDS, CardGroup.RE_REVIEW, CardGroup.FIRST_REVIEW),
                 weekdayMinutes = listOf(13, 20, 20, 20, 20, 30, 30),
@@ -69,6 +74,24 @@ class TimeBudgetSettingsTest {
 
         assertEquals(overrides, stored)
         assertTrue(stored.anySet())
+    }
+
+    @Test
+    fun `the shared ideal band defaults to 80-90 and round-trips`() {
+        val defaults = TimeBudgetSettings()
+        assertEquals(80 to 90, defaults.idealMin to defaults.idealMax)
+
+        val written = TimeBudgetSettings(idealMin = 70, idealMax = 85).toJson()
+        assertEquals(70, written.getInt("idealMin"))
+        assertEquals(85, written.getInt("idealMax"))
+
+        val stored = TimeBudgetSettings.fromJson(written)
+        assertEquals(70 to 85, stored.idealMin to stored.idealMax)
+
+        // a collection saved before the ideal band existed takes the defaults
+        val older = TimeBudgetSettings.fromJson(JSONObject("""{"decks": {}, "minDr": 65}"""))
+        assertEquals(80 to 90, older.idealMin to older.idealMax)
+        assertEquals(65, older.minDr)
     }
 
     @Test

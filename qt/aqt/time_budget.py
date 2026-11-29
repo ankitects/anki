@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import aqt
 from anki.cards import Card
@@ -34,6 +34,8 @@ DEFAULT_MINUTES = 30
 DEFAULT_MAX_REVIEWS_PER_CARD = 3
 DEFAULT_MIN_DR = 60
 DEFAULT_MAX_DR = 95
+DEFAULT_IDEAL_MIN = 80
+DEFAULT_IDEAL_MAX = 90
 
 # Groups of cards a session draws from; see CardGroup in
 # rslib/src/scheduler/time_budget.
@@ -71,23 +73,46 @@ class DeckOverrides:
     step with DeckOverrides in rslib.
     """
 
+    # the keys this version reads; anything else is kept in `unknown`
+    KNOWN_KEYS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "maxReviewsPerCard",
+            "minDr",
+            "maxDr",
+            "idealMin",
+            "idealMax",
+            "limitNewCards",
+            "order",
+            "weekdayMinutes",
+        }
+    )
+
     max_reviews_per_card: int | None = None
     min_dr: int | None = None
     max_dr: int | None = None
+    ideal_min: int | None = None
+    ideal_max: int | None = None
     limit_new_cards: bool | None = None
     # which group of cards this deck shows first
     order: list[str] | None = None
     # study time for each day of the week, Monday first, in place of the
     # deck's single daily time
     weekday_minutes: list[int] | None = None
+    # keys a newer version of the fork wrote that this one does not know,
+    # kept verbatim so saving here does not drop them
+    unknown: dict[str, Any] = field(default_factory=dict)
 
     def any_set(self) -> bool:
+        """Whether the deck replaces any of the shared settings this
+        version knows about; drives the cog."""
         return any(
             value is not None
             for value in (
                 self.max_reviews_per_card,
                 self.min_dr,
                 self.max_dr,
+                self.ideal_min,
+                self.ideal_max,
                 self.limit_new_cards,
                 self.order,
                 self.weekday_minutes,
@@ -115,19 +140,29 @@ class DeckOverrides:
             max_reviews_per_card=number("maxReviewsPerCard"),
             min_dr=number("minDr"),
             max_dr=number("maxDr"),
+            ideal_min=number("idealMin"),
+            ideal_max=number("idealMax"),
             limit_new_cards=None if limit is None else bool(limit),
             order=complete_order(order) if isinstance(order, list) else None,
             weekday_minutes=weekday_minutes,
+            unknown={
+                key: value
+                for key, value in data.items()
+                if key not in cls.KNOWN_KEYS
+            },
         )
 
     def to_json(self) -> dict[str, Any]:
         """Only the settings that are set, so an unset one keeps following
-        the shared setting even in an older version."""
-        out: dict[str, Any] = {}
+        the shared setting even in an older version. Empty when the deck
+        follows every shared setting and kept no unknown keys."""
+        out: dict[str, Any] = dict(self.unknown)
         for key, value in (
             ("maxReviewsPerCard", self.max_reviews_per_card),
             ("minDr", self.min_dr),
             ("maxDr", self.max_dr),
+            ("idealMin", self.ideal_min),
+            ("idealMax", self.ideal_max),
             ("limitNewCards", self.limit_new_cards),
             ("order", self.order),
             ("weekdayMinutes", self.weekday_minutes),
@@ -158,6 +193,10 @@ class TimeBudgetSettings:
     max_reviews_per_card: int = DEFAULT_MAX_REVIEWS_PER_CARD
     min_dr: int = DEFAULT_MIN_DR
     max_dr: int = DEFAULT_MAX_DR
+    # the band inside [min_dr, max_dr] that retention is meant to sit in,
+    # shaded on the Retention Over Time graph
+    ideal_min: int = DEFAULT_IDEAL_MIN
+    ideal_max: int = DEFAULT_IDEAL_MAX
     order: list[str] = field(default_factory=lambda: list(DEFAULT_ORDER))
     # stop new cards at the daily new card limits of the deck and subdecks
     limit_new_cards: bool = True
@@ -182,6 +221,8 @@ class TimeBudgetSettings:
             ),
             min_dr=int(data.get("minDr", default.min_dr)),
             max_dr=int(data.get("maxDr", default.max_dr)),
+            ideal_min=int(data.get("idealMin", default.ideal_min)),
+            ideal_max=int(data.get("idealMax", default.ideal_max)),
             order=complete_order(data.get("order") or []),
             limit_new_cards=bool(data.get("limitNewCards", default.limit_new_cards)),
         )
@@ -190,8 +231,8 @@ class TimeBudgetSettings:
         def deck_json(deck: DeckBudget) -> dict[str, Any]:
             out: dict[str, Any] = {"enabled": deck.enabled, "minutes": deck.minutes}
             # left out entirely when the deck follows every shared setting
-            if deck.overrides.any_set():
-                out["overrides"] = deck.overrides.to_json()
+            if overrides := deck.overrides.to_json():
+                out["overrides"] = overrides
             return out
 
         return {
@@ -199,6 +240,8 @@ class TimeBudgetSettings:
             "maxReviewsPerCard": self.max_reviews_per_card,
             "minDr": self.min_dr,
             "maxDr": self.max_dr,
+            "idealMin": self.ideal_min,
+            "idealMax": self.ideal_max,
             "order": self.order,
             "limitNewCards": self.limit_new_cards,
         }
@@ -351,6 +394,8 @@ class TimeBudgetDialog(QDialog):
         self.max_reviews = self._spin(1, 99, self.settings.max_reviews_per_card)
         self.min_dr = self._spin(1, 99, self.settings.min_dr, "%")
         self.max_dr = self._spin(1, 100, self.settings.max_dr, "%")
+        self.ideal_min = self._spin(1, 99, self.settings.ideal_min, "%")
+        self.ideal_max = self._spin(1, 100, self.settings.ideal_max, "%")
         for label, spin, tip in (
             (
                 tr.qt_misc_time_budget_max_reviews(),
@@ -366,6 +411,16 @@ class TimeBudgetDialog(QDialog):
                 tr.qt_misc_time_budget_max_dr(),
                 self.max_dr,
                 tr.qt_misc_time_budget_help_max_dr(),
+            ),
+            (
+                tr.qt_misc_time_budget_ideal_min(),
+                self.ideal_min,
+                tr.qt_misc_time_budget_help_ideal_min(),
+            ),
+            (
+                tr.qt_misc_time_budget_ideal_max(),
+                self.ideal_max,
+                tr.qt_misc_time_budget_help_ideal_max(),
             ),
         ):
             spin.setToolTip(tip)
@@ -523,6 +578,8 @@ class TimeBudgetDialog(QDialog):
             max_reviews_per_card=self.max_reviews.value(),
             min_dr=self.min_dr.value(),
             max_dr=self.max_dr.value(),
+            ideal_min=self.ideal_min.value(),
+            ideal_max=self.ideal_max.value(),
             order=self.selected_order(),
             limit_new_cards=self.limit_new_cards.isChecked(),
         )
@@ -567,21 +624,49 @@ class TimeBudgetDialog(QDialog):
     def settings_from_dialog(self) -> TimeBudgetSettings | None:
         """Updated settings, or None (after warning) if invalid. Settings of
         decks that are not shown are kept."""
-        if self.min_dr.value() > self.max_dr.value():
-            self.advanced_toggle.setChecked(True)
-            showWarning(tr.qt_misc_time_budget_min_above_max(), parent=self)
-            return None
+        for low, high, message in (
+            (
+                self.min_dr.value(),
+                self.max_dr.value(),
+                tr.qt_misc_time_budget_min_above_max(),
+            ),
+            (
+                self.ideal_min.value(),
+                self.ideal_max.value(),
+                tr.qt_misc_time_budget_ideal_min_above_max(),
+            ),
+        ):
+            if low > high:
+                self.advanced_toggle.setChecked(True)
+                showWarning(message, parent=self)
+                return None
         shared = self.shared_from_dialog()
         for index, row in enumerate(self.rows):
-            # a deck that overrides only one end of the band can fall foul
-            # of a later change to the shared one
+            # a deck that overrides only one end of a band can fall foul of
+            # a later change to the shared one
             overrides = self.overrides[row.deck_id]
-            min_dr = overrides.min_dr if overrides.min_dr is not None else shared.min_dr
-            max_dr = overrides.max_dr if overrides.max_dr is not None else shared.max_dr
-            if min_dr > max_dr:
-                self._show_overrides(index)
-                showWarning(tr.qt_misc_time_budget_min_above_max(), parent=self)
-                return None
+            for low_override, high_override, low_shared, high_shared, message in (
+                (
+                    overrides.min_dr,
+                    overrides.max_dr,
+                    shared.min_dr,
+                    shared.max_dr,
+                    tr.qt_misc_time_budget_min_above_max(),
+                ),
+                (
+                    overrides.ideal_min,
+                    overrides.ideal_max,
+                    shared.ideal_min,
+                    shared.ideal_max,
+                    tr.qt_misc_time_budget_ideal_min_above_max(),
+                ),
+            ):
+                low = low_shared if low_override is None else low_override
+                high = high_shared if high_override is None else high_override
+                if low > high:
+                    self._show_overrides(index)
+                    showWarning(message, parent=self)
+                    return None
         decks = dict(self.settings.decks)
         for row in self.rows:
             if row.enabled.isChecked() or row.deck_id in decks:
@@ -595,6 +680,8 @@ class TimeBudgetDialog(QDialog):
             max_reviews_per_card=self.max_reviews.value(),
             min_dr=self.min_dr.value(),
             max_dr=self.max_dr.value(),
+            ideal_min=self.ideal_min.value(),
+            ideal_max=self.ideal_max.value(),
             order=self.selected_order(),
             limit_new_cards=self.limit_new_cards.isChecked(),
         )
@@ -632,6 +719,7 @@ class DeckOverridesPage(QWidget):
     ) -> None:
         super().__init__(parent)
         self.shared = shared
+        self.unknown = overrides.unknown
 
         # The settings outgrow a dialog sized for the deck list, so they
         # scroll and Back stays in view.
@@ -678,6 +766,26 @@ class DeckOverridesPage(QWidget):
             tr.qt_misc_time_budget_help_max_dr(),
             overrides.max_dr,
             shared.max_dr,
+            1,
+            100,
+            "%",
+        )
+        self.override_ideal_min, self.ideal_min = self._number(
+            form,
+            tr.qt_misc_time_budget_ideal_min(),
+            tr.qt_misc_time_budget_help_ideal_min(),
+            overrides.ideal_min,
+            shared.ideal_min,
+            1,
+            99,
+            "%",
+        )
+        self.override_ideal_max, self.ideal_max = self._number(
+            form,
+            tr.qt_misc_time_budget_ideal_max(),
+            tr.qt_misc_time_budget_help_ideal_max(),
+            overrides.ideal_max,
+            shared.ideal_max,
             1,
             100,
             "%",
@@ -806,19 +914,27 @@ class DeckOverridesPage(QWidget):
 
     def overrides_from_page(self) -> DeckOverrides | None:
         """The chosen overrides, or None (after warning) if invalid."""
-        min_dr = (
-            self.min_dr.value()
-            if self.override_min_dr.isChecked()
-            else self.shared.min_dr
-        )
-        max_dr = (
-            self.max_dr.value()
-            if self.override_max_dr.isChecked()
-            else self.shared.max_dr
-        )
-        if min_dr > max_dr:
-            showWarning(tr.qt_misc_time_budget_min_above_max(), parent=self)
-            return None
+
+        def value(box: QCheckBox, spin: QSpinBox, shared: int) -> int:
+            """The end of a band as it will apply: the deck's own, or the
+            shared one it still follows."""
+            return spin.value() if box.isChecked() else shared
+
+        for low, high, message in (
+            (
+                value(self.override_min_dr, self.min_dr, self.shared.min_dr),
+                value(self.override_max_dr, self.max_dr, self.shared.max_dr),
+                tr.qt_misc_time_budget_min_above_max(),
+            ),
+            (
+                value(self.override_ideal_min, self.ideal_min, self.shared.ideal_min),
+                value(self.override_ideal_max, self.ideal_max, self.shared.ideal_max),
+                tr.qt_misc_time_budget_ideal_min_above_max(),
+            ),
+        ):
+            if low > high:
+                showWarning(message, parent=self)
+                return None
         return DeckOverrides(
             max_reviews_per_card=(
                 self.max_reviews.value()
@@ -827,6 +943,12 @@ class DeckOverridesPage(QWidget):
             ),
             min_dr=self.min_dr.value() if self.override_min_dr.isChecked() else None,
             max_dr=self.max_dr.value() if self.override_max_dr.isChecked() else None,
+            ideal_min=(
+                self.ideal_min.value() if self.override_ideal_min.isChecked() else None
+            ),
+            ideal_max=(
+                self.ideal_max.value() if self.override_ideal_max.isChecked() else None
+            ),
             limit_new_cards=(
                 self.limit_new_cards.isChecked()
                 if self.override_limit_new_cards.isChecked()
@@ -838,6 +960,8 @@ class DeckOverridesPage(QWidget):
                 if self.override_weekday_minutes.isChecked()
                 else None
             ),
+            # keys a newer version of the fork set, which this page does not show
+            unknown=dict(self.unknown),
         )
 
 
