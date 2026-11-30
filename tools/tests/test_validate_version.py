@@ -37,6 +37,7 @@ def test_valid_versions(version: str, current: str, expected: bool) -> None:
         ("26.04.dev1", "26.03", "zero-padded month"),
         ("26.04.post1", "26.03", "zero-padded month"),
         ("26.13", "26.12", "zero-padded month"),
+        ("26.00", "25.12", "zero-padded month"),
     ],
 )
 def test_invalid_versions(version: str, current: str, match: str) -> None:
