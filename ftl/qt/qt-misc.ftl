@@ -76,7 +76,7 @@ qt-misc-layout-vertical-enabled = Vertical layout enabled
 qt-misc-layout-horizontal-enabled = Horizontal layout enabled
 
 qt-misc-time-budget-title = Time Based SRS
-qt-misc-time-budget-menu = Time Based SRS...
+qt-misc-time-budget-menu = Time Based SRS
 qt-misc-time-budget-intro = Decks with a time budget are studied with RWKV-Instant. Cards with the lowest predicted recall are shown first, including cards that are not due yet, until the day's time is used up. Answers are still scheduled by FSRS.
 qt-misc-time-budget-deck = Deck
 qt-misc-time-budget-enabled = Enabled
@@ -117,17 +117,19 @@ qt-misc-time-budget-help-weekday-minutes = Set the time aside for each day of th
 qt-misc-time-budget-minutes-range = { $min }-{ $max }
 
 qt-misc-rwkv-options-title = RWKV Options
-qt-misc-rwkv-options-menu = RWKV Options...
+qt-misc-rwkv-options-menu = RWKV Options
 qt-misc-rwkv-all-decks = Enable RWKV on all decks
 qt-misc-rwkv-all-decks-help = Without this, only decks with a time budget are studied with RWKV. With it, every other deck is too: its due cards are shown lowest predicted recall first, within the deck's usual daily limits.
 
-qt-misc-pin-to-top-title = Pin to Top
-qt-misc-pin-to-top-menu = Pin to Top...
+qt-misc-pin-to-top-title = Pin Window to Foreground
+qt-misc-pin-to-top-menu = Pin Window to Foreground
 qt-misc-pin-to-top-enable = Enable pin to top window
-qt-misc-pin-to-top-enable-help = When pinned, Simple SRS's window is shown on top of other windows, and the keys below are intercepted while you are reviewing, so you can grade the current card without leaving the application you are in.
+qt-misc-pin-to-top-enable-help = When pinned, Simple SRS's window is shown on top of other windows, and the keys and mouse buttons below are intercepted while you are reviewing, so you can grade the current card without leaving the application you are in.
 qt-misc-pin-to-top-keys = Keys
+qt-misc-pin-to-top-keys-help = Click a box, then press a key or mouse button, holding any modifiers with it. Caps Lock can be held as a modifier; tapped on its own it still works as usual. Left and right click need a modifier. Backspace clears the box.
+qt-misc-pin-to-top-key-placeholder = Press a key or mouse button
 qt-misc-pin-to-top-keys-unsupported = The keys are only intercepted on Windows. On this computer the window will still be shown on top.
-qt-misc-pin-to-top-no-modifier = A key without a modifier is taken from every application while you are reviewing. Add Ctrl, Alt or Shift to leave it alone elsewhere.
+qt-misc-pin-to-top-no-modifier = A key or mouse button without a modifier is taken from every application while you are reviewing. Add Ctrl, Alt, Shift or Caps Lock to leave it alone elsewhere.
 qt-misc-pin-to-top-tooltip = Pinned on top - click to change
 qt-misc-pin-to-top-pinned = Window pinned on top
 qt-misc-pin-to-top-unpinned = Window unpinned

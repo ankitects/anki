@@ -6,9 +6,14 @@
 The feature is off by default. When it is enabled, the main window is kept
 above other windows and a low-level Windows keyboard hook watches for the
 four shortcuts configured here, so the card Anki is showing can be graded,
-flipped or replayed without leaving whatever else is in front. The hook only
-swallows a shortcut while the reviewer is up; at any other time the key is
-passed on untouched.
+flipped or replayed without leaving whatever else is in front. A shortcut can
+be a key or a mouse button; a low-level mouse hook is added only when one of
+them uses a mouse button. The hooks only swallow a shortcut while the reviewer
+is up; at any other time the input is passed on untouched.
+
+Caps Lock can be held as a modifier, e.g. "Caps+1". While the reviewer is up
+and a shortcut uses it, the hook keeps Caps Lock presses to itself; a tap with
+nothing else pressed is replayed on release so Caps Lock still toggles.
 
 On platforms other than Windows the window still stays on top, but there is
 no supported backend for the system-wide keys, so they are left to Anki's
@@ -86,20 +91,43 @@ def save_settings(pm: aqt.profiles.ProfileManager, settings: PinToTopSettings) -
 
 # Windows constants
 WH_KEYBOARD_LL = 13
+WH_MOUSE_LL = 14
 HC_ACTION = 0
 WM_KEYDOWN = 0x0100
 WM_SYSKEYDOWN = 0x0104
+KEYEVENTF_KEYUP = 0x0002
 
+WM_LBUTTONDOWN = 0x0201
+WM_LBUTTONUP = 0x0202
+WM_RBUTTONDOWN = 0x0204
+WM_RBUTTONUP = 0x0205
+WM_MBUTTONDOWN = 0x0207
+WM_MBUTTONUP = 0x0208
+WM_XBUTTONDOWN = 0x020B
+WM_XBUTTONUP = 0x020C
+XBUTTON1 = 0x0001
+XBUTTON2 = 0x0002
+
+VK_LBUTTON = 0x01
+VK_RBUTTON = 0x02
+VK_MBUTTON = 0x04
+VK_XBUTTON1 = 0x05
+VK_XBUTTON2 = 0x06
 VK_SHIFT = 0x10
 VK_CONTROL = 0x11
 VK_MENU = 0x12
+VK_CAPITAL = 0x14
 VK_LWIN = 0x5B
 VK_RWIN = 0x5C
 
-Modifier = Literal["ctrl", "alt", "shift", "meta"]
+# Tags the Caps Lock taps we replay, so the hook lets them through.
+INJECTED_MARKER = 0x414E4B49
+
+Modifier = Literal["ctrl", "alt", "shift", "meta", "caps"]
 
 # The virtual keys each modifier is read from. Windows reports the left and
-# right pair through these, so one check covers both sides.
+# right pair through these, so one check covers both sides. Caps Lock is not
+# here: its presses can be swallowed, so the hook tracks it itself.
 MODIFIER_KEYS: dict[Modifier, tuple[int, ...]] = {
     "ctrl": (VK_CONTROL,),
     "alt": (VK_MENU,),
@@ -117,6 +145,34 @@ MODIFIER_NAMES: dict[str, Modifier] = {
     "meta": "meta",
     "win": "meta",
     "cmd": "meta",
+    "caps": "caps",
+    "capslock": "caps",
+}
+
+# mouse button name -> the virtual key Windows uses for it
+MOUSE_BUTTONS: dict[str, int] = {
+    "leftclick": VK_LBUTTON,
+    "rightclick": VK_RBUTTON,
+    "middleclick": VK_MBUTTON,
+    "mouse4": VK_XBUTTON1,
+    "mouse5": VK_XBUTTON2,
+}
+
+MOUSE_CODES = frozenset(MOUSE_BUTTONS.values())
+
+# Taking every left or right click would leave the mouse unusable, so these
+# two only count with a modifier held.
+BUTTONS_NEEDING_MODIFIER = frozenset((VK_LBUTTON, VK_RBUTTON))
+
+# low-level mouse message -> (virtual key, is a press); the X buttons are
+# told apart by the mouse data, see _mouse_button()
+MOUSE_MESSAGES: dict[int, tuple[int, bool]] = {
+    WM_LBUTTONDOWN: (VK_LBUTTON, True),
+    WM_LBUTTONUP: (VK_LBUTTON, False),
+    WM_RBUTTONDOWN: (VK_RBUTTON, True),
+    WM_RBUTTONUP: (VK_RBUTTON, False),
+    WM_MBUTTONDOWN: (VK_MBUTTON, True),
+    WM_MBUTTONUP: (VK_MBUTTON, False),
 }
 
 # key sequence name -> virtual key code, for the keys that are not a plain
@@ -191,15 +247,20 @@ PUNCTUATION_KEYS: dict[str, int] = {
 
 @dataclass(frozen=True)
 class Shortcut:
-    """A key sequence, as the Windows keyboard hook needs to see it."""
+    """A key sequence, as the Windows hooks need to see it."""
 
-    # the key itself; a digit also matches its numpad twin
+    # the key or mouse button; a digit also matches its numpad twin
     codes: tuple[int, ...]
     modifiers: frozenset[Modifier]
 
+    @property
+    def is_mouse(self) -> bool:
+        return any(code in MOUSE_CODES for code in self.codes)
+
 
 def parse_shortcut(text: str) -> Shortcut | None:
-    """Turn portable key sequence text like "Ctrl+Alt+1" into virtual keys."""
+    """Turn portable key sequence text like "Ctrl+Alt+1" or "Caps+Mouse4"
+    into virtual keys."""
     text = text.strip()
     if not text:
         return None
@@ -222,6 +283,8 @@ def parse_shortcut(text: str) -> Shortcut | None:
     codes = _key_codes(parts[-1].strip())
     if not codes:
         return None
+    if not modifiers and BUTTONS_NEEDING_MODIFIER.intersection(codes):
+        return None
     return Shortcut(codes=codes, modifiers=frozenset(modifiers))
 
 
@@ -230,6 +293,8 @@ def _key_codes(name: str) -> tuple[int, ...]:
         return ()
     lowered = name.lower()
     if code := NAMED_KEYS.get(lowered):
+        return (code,)
+    if code := MOUSE_BUTTONS.get(lowered):
         return (code,)
     if lowered.startswith("f") and lowered[1:].isdigit():
         number = int(lowered[1:])
@@ -252,6 +317,18 @@ def shortcut_has_modifier(text: str) -> bool:
     return bool(shortcut and shortcut.modifiers)
 
 
+def _mouse_button(message: int, mouse_data: int) -> tuple[int, bool] | None:
+    """The virtual key and press state of a low-level mouse message."""
+    if button := MOUSE_MESSAGES.get(message):
+        return button
+    if message in (WM_XBUTTONDOWN, WM_XBUTTONUP):
+        which = (mouse_data >> 16) & 0xFFFF
+        code = {XBUTTON1: VK_XBUTTON1, XBUTTON2: VK_XBUTTON2}.get(which)
+        if code is not None:
+            return (code, message == WM_XBUTTONDOWN)
+    return None
+
+
 # System-wide keys
 ######################################################################
 
@@ -265,13 +342,22 @@ class GlobalReviewHotkeys(QObject):
         # no Qt parent: the main window keeps the only reference
         super().__init__()
         self.mw = mw
-        # an opaque HHOOK, and the ctypes trampoline Windows calls
+        # opaque HHOOKs, and the ctypes trampolines Windows calls
         self._hook: Any = None
         self._hook_proc: Any = None
+        self._mouse_hook: Any = None
+        self._mouse_hook_proc: Any = None
         self._user32: Any = None
         # virtual key code -> candidate bindings, most specific first
         self._bindings: dict[int, list[tuple[Shortcut, Action]]] = {}
         self._swallowed: set[int] = set()
+        # Caps Lock as a modifier: whether a shortcut uses it, whether it is
+        # held, whether its press was swallowed, and whether anything else was
+        # pressed while it was held (so the release should not toggle it)
+        self._caps_is_modifier = False
+        self._caps_held = False
+        self._caps_swallowed = False
+        self._caps_used = False
         # Queued so the work happens after the keyboard hook has returned;
         # a slow hook makes Windows drop it.
         # PyQt accepts the connection type at runtime; its stubs do not
@@ -285,11 +371,20 @@ class GlobalReviewHotkeys(QObject):
     def reload(self) -> None:
         """Match the hook to the settings, installing or removing it."""
         settings = load_settings(self.mw.pm)
+        # start over, as the bindings may now need a different set of hooks
+        self.remove()
         self._bindings = self._build_bindings(settings)
+        self._caps_is_modifier = any(
+            "caps" in shortcut.modifiers
+            for candidates in self._bindings.values()
+            for shortcut, _action in candidates
+        )
         if not settings.enabled or not self._bindings:
-            self.remove()
             return
         self.install()
+
+    def _needs_mouse_hook(self) -> bool:
+        return any(code in MOUSE_CODES for code in self._bindings)
 
     def _build_bindings(
         self, settings: PinToTopSettings
@@ -318,19 +413,31 @@ class GlobalReviewHotkeys(QObject):
             self._install_windows_hook()
         except Exception as exc:
             print(f"system-wide review keys unavailable: {exc}")
+            return
+        if self._needs_mouse_hook():
+            try:
+                self._install_windows_mouse_hook()
+            except Exception as exc:
+                print(f"system-wide review mouse buttons unavailable: {exc}")
 
     def remove(self) -> None:
-        if self._hook is None:
-            return
-        try:
-            import ctypes
+        for hook in (self._hook, self._mouse_hook):
+            if hook is None:
+                continue
+            try:
+                import ctypes
 
-            ctypes.windll.user32.UnhookWindowsHookEx(self._hook)
-        except Exception:
-            pass
+                ctypes.windll.user32.UnhookWindowsHookEx(hook)
+            except Exception:
+                pass
         self._hook = None
         self._hook_proc = None
+        self._mouse_hook = None
+        self._mouse_hook_proc = None
         self._swallowed.clear()
+        self._caps_held = False
+        self._caps_swallowed = False
+        self._caps_used = False
 
     def _install_windows_hook(self) -> None:
         import ctypes
@@ -365,6 +472,13 @@ class GlobalReviewHotkeys(QObject):
         ]
         user32.GetAsyncKeyState.restype = ctypes.c_short
         user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        user32.keybd_event.restype = None
+        user32.keybd_event.argtypes = [
+            wintypes.BYTE,
+            wintypes.BYTE,
+            wintypes.DWORD,
+            ctypes.c_size_t,
+        ]
         self._user32 = user32
 
         def callback(n_code: int, w_param: int, l_param: int) -> int:
@@ -374,9 +488,10 @@ class GlobalReviewHotkeys(QObject):
                     event = ctypes.cast(
                         l_param, ctypes.POINTER(KBDLLHOOKSTRUCT)
                     ).contents
-                    swallow = self._handle_key(
-                        event.vkCode, w_param in (WM_KEYDOWN, WM_SYSKEYDOWN)
-                    )
+                    if event.dwExtraInfo != INJECTED_MARKER:
+                        swallow = self._handle_key(
+                            event.vkCode, w_param in (WM_KEYDOWN, WM_SYSKEYDOWN)
+                        )
             except Exception:
                 swallow = False
             if swallow:
@@ -393,11 +508,63 @@ class GlobalReviewHotkeys(QObject):
             raise OSError(f"SetWindowsHookExW failed: {ctypes.GetLastError()}")
         self._hook = hook
 
+    def _install_windows_mouse_hook(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        class MSLLHOOKSTRUCT(ctypes.Structure):
+            _fields_ = [
+                ("pt", wintypes.POINT),
+                ("mouseData", wintypes.DWORD),
+                ("flags", wintypes.DWORD),
+                ("time", wintypes.DWORD),
+                ("dwExtraInfo", ctypes.c_size_t),
+            ]
+
+        hook_proc_type = ctypes.WINFUNCTYPE(
+            ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM
+        )
+        # argument types were set up by _install_windows_hook()
+        user32 = ctypes.windll.user32
+
+        def callback(n_code: int, w_param: int, l_param: int) -> int:
+            swallow = False
+            try:
+                # every mouse move comes through here, so bail out early
+                if n_code == HC_ACTION and (
+                    w_param in MOUSE_MESSAGES
+                    or w_param in (WM_XBUTTONDOWN, WM_XBUTTONUP)
+                ):
+                    event = ctypes.cast(
+                        l_param, ctypes.POINTER(MSLLHOOKSTRUCT)
+                    ).contents
+                    if button := _mouse_button(w_param, event.mouseData):
+                        swallow = self._handle_key(*button)
+            except Exception:
+                swallow = False
+            if swallow:
+                return 1
+            return user32.CallNextHookEx(self._mouse_hook, n_code, w_param, l_param)
+
+        self._mouse_hook_proc = hook_proc_type(callback)
+        hook = user32.SetWindowsHookExW(
+            WH_MOUSE_LL, self._mouse_hook_proc, wintypes.HINSTANCE(0), 0
+        )
+        if not hook:
+            self._mouse_hook_proc = None
+            raise OSError(f"SetWindowsHookExW failed: {ctypes.GetLastError()}")
+        self._mouse_hook = hook
+
     # Key handling
     ######################################################################
 
     def _handle_key(self, vk_code: int, is_down: bool) -> bool:
-        """Return True to keep the event from reaching other applications."""
+        """Return True to keep the event from reaching other applications.
+
+        Mouse buttons come through here too, as their virtual keys."""
+        if vk_code == VK_CAPITAL and self._caps_is_modifier:
+            return self._handle_caps(is_down)
+
         if not is_down:
             if vk_code in self._swallowed:
                 # the press was ours, so the release is too; a release on its
@@ -405,6 +572,10 @@ class GlobalReviewHotkeys(QObject):
                 self._swallowed.discard(vk_code)
                 return True
             return False
+
+        if self._caps_held:
+            # a combination, so letting go of Caps Lock should not toggle it
+            self._caps_used = True
 
         candidates = self._bindings.get(vk_code)
         if not candidates:
@@ -420,12 +591,43 @@ class GlobalReviewHotkeys(QObject):
                 return True
         return False
 
+    def _handle_caps(self, is_down: bool) -> bool:
+        if is_down:
+            if not self._caps_held:
+                self._caps_held = True
+                self._caps_used = False
+                # Only take Caps Lock over while there is a card to grade;
+                # otherwise it toggles as usual.
+                self._caps_swallowed = self.mw.state == "review"
+            # key repeats follow the first press
+            return self._caps_swallowed
+
+        self._caps_held = False
+        if not self._caps_swallowed:
+            return False
+        self._caps_swallowed = False
+        if not self._caps_used:
+            # tapped on its own, so give back the toggle it would have made
+            self._tap_caps_lock()
+        return True
+
+    def _tap_caps_lock(self) -> None:
+        try:
+            self._user32.keybd_event(VK_CAPITAL, 0, 0, INJECTED_MARKER)
+            self._user32.keybd_event(
+                VK_CAPITAL, 0, KEYEVENTF_KEYUP, INJECTED_MARKER
+            )
+        except Exception:
+            pass
+
     def _modifiers_held(self, required: frozenset[Modifier]) -> bool:
         """True when exactly the wanted modifiers are down, and nothing else."""
         for modifier, codes in MODIFIER_KEYS.items():
             held = any(self._user32.GetAsyncKeyState(code) & 0x8000 for code in codes)
             if held != (modifier in required):
                 return False
+        if self._caps_is_modifier and self._caps_held != ("caps" in required):
+            return False
         return True
 
     # Forwarding
@@ -459,6 +661,165 @@ def action_label(action: Action) -> str:
     return tr.actions_replay_audio()
 
 
+QT_MODIFIER_KEYS = frozenset(
+    (
+        Qt.Key.Key_Control,
+        Qt.Key.Key_Shift,
+        Qt.Key.Key_Alt,
+        Qt.Key.Key_AltGr,
+        Qt.Key.Key_Meta,
+        Qt.Key.Key_Super_L,
+        Qt.Key.Key_Super_R,
+    )
+)
+
+QT_MOUSE_BUTTONS: dict[Qt.MouseButton, str] = {
+    Qt.MouseButton.LeftButton: "LeftClick",
+    Qt.MouseButton.RightButton: "RightClick",
+    Qt.MouseButton.MiddleButton: "MiddleClick",
+    Qt.MouseButton.BackButton: "Mouse4",
+    Qt.MouseButton.ForwardButton: "Mouse5",
+}
+
+
+def shortcut_text(
+    modifiers: Qt.KeyboardModifier, caps: bool, key_name: str | None
+) -> str:
+    """Build shortcut text like "Caps+Ctrl+1" from what is held."""
+    parts = []
+    if caps:
+        parts.append("Caps")
+    if modifiers & Qt.KeyboardModifier.ControlModifier:
+        parts.append("Ctrl")
+    if modifiers & Qt.KeyboardModifier.AltModifier:
+        parts.append("Alt")
+    if modifiers & Qt.KeyboardModifier.ShiftModifier:
+        parts.append("Shift")
+    if modifiers & Qt.KeyboardModifier.MetaModifier:
+        parts.append("Win" if sys.platform == "win32" else "Meta")
+    if key_name:
+        parts.append(key_name)
+    return "+".join(parts)
+
+
+class ShortcutEdit(QLineEdit):
+    """Records a key or mouse button, with Caps Lock allowed as a modifier.
+
+    QKeySequenceEdit knows neither, so this takes the input itself. Click to
+    focus, then press the shortcut; Backspace or Delete on its own clears it.
+    """
+
+    shortcut_changed = pyqtSignal(str)
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setReadOnly(True)
+        self.setPlaceholderText(tr.qt_misc_pin_to_top_key_placeholder())
+        # right click is a shortcut here, not a menu
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self._shortcut = ""
+        self._caps_held = False
+        self.set_shortcut(text)
+
+    def shortcut(self) -> str:
+        return self._shortcut
+
+    def set_shortcut(self, text: str) -> None:
+        self._shortcut = text
+        self.setText(text)
+        self.shortcut_changed.emit(text)
+
+    def _show_held(self, modifiers: Qt.KeyboardModifier) -> None:
+        held = shortcut_text(modifiers, self._caps_held, None)
+        self.setText(f"{held}+..." if held else self._shortcut)
+
+    def keyPressEvent(self, evt: QKeyEvent | None) -> None:
+        assert evt is not None
+        key = evt.key()
+        modifiers = evt.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if key == Qt.Key.Key_CapsLock:
+            self._caps_held = True
+            self._show_held(modifiers)
+            return
+        if key in QT_MODIFIER_KEYS:
+            self._show_held(modifiers)
+            return
+        if evt.isAutoRepeat() or key in (0, Qt.Key.Key_unknown):
+            return
+        if (
+            key in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
+            and not modifiers
+            and not self._caps_held
+        ):
+            self.set_shortcut("")
+            return
+        name = QKeySequence(key).toString(QKeySequence.SequenceFormat.PortableText)
+        text = shortcut_text(modifiers, self._caps_held, name)
+        if parse_shortcut(text) is None:
+            # a key the hooks can't see; keep what was there
+            self.setText(self._shortcut)
+            return
+        self.set_shortcut(text)
+
+    def keyReleaseEvent(self, evt: QKeyEvent | None) -> None:
+        assert evt is not None
+        if evt.key() == Qt.Key.Key_CapsLock and not evt.isAutoRepeat():
+            self._caps_held = False
+        self._show_held(evt.modifiers() & ~Qt.KeyboardModifier.KeypadModifier)
+
+    def mousePressEvent(self, evt: QMouseEvent | None) -> None:
+        assert evt is not None
+        if not self.hasFocus():
+            # the first click picks the box
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+            evt.accept()
+            return
+        name = QT_MOUSE_BUTTONS.get(evt.button())
+        if name is None:
+            return
+        modifiers = evt.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        text = shortcut_text(modifiers, self._caps_held, name)
+        if parse_shortcut(text) is None:
+            # a plain left or right click
+            return
+        evt.accept()
+        self.set_shortcut(text)
+
+    def mouseDoubleClickEvent(self, evt: QMouseEvent | None) -> None:
+        # the second press of a double click, recorded the same way
+        self.mousePressEvent(evt)
+
+    def focusOutEvent(self, evt: QFocusEvent | None) -> None:
+        self._caps_held = False
+        self.setText(self._shortcut)
+        super().focusOutEvent(evt)
+
+
+def _caps_lock_on() -> bool | None:
+    """Whether Caps Lock is toggled on, where that can be read."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.user32.GetKeyState(VK_CAPITAL) & 1)
+    except Exception:
+        return None
+
+
+def _set_caps_lock(on: bool) -> None:
+    if sys.platform != "win32" or _caps_lock_on() in (None, on):
+        return
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.keybd_event(VK_CAPITAL, 0, 0, INJECTED_MARKER)
+        user32.keybd_event(VK_CAPITAL, 0, KEYEVENTF_KEYUP, INJECTED_MARKER)
+    except Exception:
+        pass
+
+
 class PinToTopDialog(QDialog):
     def __init__(self, mw: aqt.main.AnkiQt) -> None:
         super().__init__(mw)
@@ -468,6 +829,13 @@ class PinToTopDialog(QDialog):
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
         self.settings = load_settings(mw.pm)
+        # Holding Caps Lock to record a shortcut toggles it; put it back how
+        # it was when the dialog closes.
+        self._caps_lock_was_on = _caps_lock_on()
+        # The hooks would take the keys being recorded, so pause them while
+        # the dialog is open.
+        if hotkeys := getattr(mw, "pin_to_top_hotkeys", None):
+            hotkeys.remove()
 
         layout = QVBoxLayout(self)
         self.enabled = QCheckBox(tr.qt_misc_pin_to_top_enable(), self)
@@ -481,19 +849,16 @@ class PinToTopDialog(QDialog):
 
         self.keys_group = QGroupBox(tr.qt_misc_pin_to_top_keys(), self)
         form = QFormLayout(self.keys_group)
-        self.key_edits: dict[Action, QKeySequenceEdit] = {}
+        keys_help = QLabel(tr.qt_misc_pin_to_top_keys_help())
+        keys_help.setWordWrap(True)
+        keys_help.setEnabled(False)
+        form.addRow(keys_help)
+        self.key_edits: dict[Action, ShortcutEdit] = {}
         for action in ACTIONS:
-            edit = QKeySequenceEdit(self.keys_group)
-            edit.setKeySequence(
-                QKeySequence(
-                    self.settings.keys.get(action, DEFAULT_KEYS[action]),
-                    QKeySequence.SequenceFormat.PortableText,
-                )
+            edit = ShortcutEdit(
+                self.settings.keys.get(action, DEFAULT_KEYS[action]), self.keys_group
             )
-            # a single combination, not a chord
-            if setter := getattr(edit, "setMaximumSequenceLength", None):
-                setter(1)
-            qconnect(edit.keySequenceChanged, self._on_keys_changed)
+            qconnect(edit.shortcut_changed, self._on_keys_changed)
             form.addRow(action_label(action), edit)
             self.key_edits[action] = edit
         layout.addWidget(self.keys_group)
@@ -534,12 +899,7 @@ class PinToTopDialog(QDialog):
         self.warning.setVisible(bool(unmodified) and self.enabled.isChecked())
 
     def keys_from_dialog(self) -> dict[Action, str]:
-        return {
-            action: edit.keySequence().toString(
-                QKeySequence.SequenceFormat.PortableText
-            )
-            for action, edit in self.key_edits.items()
-        }
+        return {action: edit.shortcut() for action, edit in self.key_edits.items()}
 
     def settings_from_dialog(self) -> PinToTopSettings:
         return PinToTopSettings(
@@ -549,6 +909,15 @@ class PinToTopDialog(QDialog):
     def accept(self) -> None:
         self.mw.apply_pin_to_top_settings(self.settings_from_dialog())
         super().accept()
+
+    def done(self, result: int) -> None:
+        if self._caps_lock_was_on is not None:
+            _set_caps_lock(self._caps_lock_was_on)
+        # accept() has already reloaded them with the new settings; this
+        # covers a cancel
+        if hotkeys := getattr(self.mw, "pin_to_top_hotkeys", None):
+            hotkeys.reload()
+        super().done(result)
 
 
 def keys_are_supported() -> bool:

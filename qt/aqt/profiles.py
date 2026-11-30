@@ -566,7 +566,7 @@ create table if not exists profiles
         self.meta.setdefault("answer_keys", self.default_answer_keys)[ease] = key
 
     def pin_to_top_settings(self) -> dict[str, Any]:
-        """The local "Pin to Top" settings; see aqt.pin_to_top."""
+        """The local "Pin Window to Foreground" settings; see aqt.pin_to_top."""
         stored = self.meta.get("pin_to_top")
         return stored if isinstance(stored, dict) else {}
 
