@@ -271,6 +271,30 @@ mod test {
     }
 
     #[test]
+    fn normalize_search_collapses_unquoted_whitespace_and_keeps_quoted() {
+        assert_eq!(
+            "foo bar baz",
+            normalize_search("foo\u{a0}bar\u{3000}\nbaz").unwrap()
+        );
+        assert_eq!("\"a\u{a0}b\"", normalize_search("\"a\u{a0}b\"").unwrap());
+    }
+
+    #[test]
+    fn deck_search_preserves_names_containing_unicode_whitespace() -> Result<()> {
+        for name in ["a\u{3000}b", "a\u{a0}b", "a\tb", "a\u{3000}b::c\u{a0}d"] {
+            let search = deck_search(name);
+            assert_eq!(search, format!("\"deck:{name}\""), "{name:?}");
+            assert_eq!(
+                parse(&search)?,
+                vec![Node::Search(SearchNode::Deck(name.into()))],
+                "{name:?}"
+            );
+        }
+
+        Ok(())
+    }
+
+    #[test]
     fn replacing() -> Result<()> {
         assert_eq!(
             replace_search_node(parse("deck:baz bar")?, parse("deck:foo")?.pop().unwrap()),

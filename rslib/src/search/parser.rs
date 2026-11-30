@@ -1110,6 +1110,74 @@ mod test {
     }
 
     #[test]
+    fn parse_splits_terms_on_any_unicode_whitespace() -> Result<()> {
+        use Node::*;
+        use SearchNode::*;
+
+        // nbsp, ideographic space, tab, newline, CRLF, em space
+        for sep in ["\u{a0}", "\u{3000}", "\t", "\n", "\r\n", "\u{2003}"] {
+            assert_eq!(
+                parse(&format!("foo{sep}bar"))?,
+                vec![
+                    Search(UnqualifiedText("foo".into())),
+                    And,
+                    Search(UnqualifiedText("bar".into()))
+                ],
+                "{sep:?}"
+            );
+        }
+
+        // terminates field searches, and is skipped around groups and negation
+        assert_eq!(
+            parse("\u{a0}-(\u{3000}field:foo\nbar\t)\u{a0}")?,
+            vec![Not(Box::new(Group(vec![
+                Search(SingleField {
+                    field: "field".into(),
+                    text: "foo".into(),
+                    mode: FieldSearchMode::Normal,
+                }),
+                And,
+                Search(UnqualifiedText("bar".into()))
+            ])))]
+        );
+
+        // whitespace-only input searches the whole collection
+        assert_eq!(parse("\u{a0}\u{3000}\n")?, vec![Search(WholeCollection)]);
+
+        Ok(())
+    }
+
+    #[test]
+    fn parse_preserves_whitespace_inside_quotes() -> Result<()> {
+        use Node::*;
+        use SearchNode::*;
+
+        // regression: deck names containing full-width spaces (#6013)
+        assert_eq!(
+            parse("deck:\"a\u{3000}b\"")?,
+            vec![Search(Deck("a\u{3000}b".into()))]
+        );
+        assert_eq!(
+            parse("\"deck:a\u{3000}b::c\"")?,
+            vec![Search(Deck("a\u{3000}b::c".into()))]
+        );
+        assert_eq!(
+            parse("\"a\u{a0}b\"")?,
+            vec![Search(UnqualifiedText("a\u{a0}b".into()))]
+        );
+        assert_eq!(
+            parse("field:\"a\tb\nc\"")?,
+            vec![Search(SingleField {
+                field: "field".into(),
+                text: "a\tb\nc".into(),
+                mode: FieldSearchMode::Normal,
+            })]
+        );
+
+        Ok(())
+    }
+
+    #[test]
     fn errors() {
         use FailKind::*;
 
@@ -1194,6 +1262,18 @@ mod test {
             r#""\ ""#,
             UnknownEscape {
                 provided: r"\ ".to_string(),
+            },
+        );
+        assert_err_kind(
+            "\\\u{3000}",
+            UnknownEscape {
+                provided: r"\".to_string(),
+            },
+        );
+        assert_err_kind(
+            "\"\\\u{3000}\"",
+            UnknownEscape {
+                provided: "\\\u{3000}".to_string(),
             },
         );
 
