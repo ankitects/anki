@@ -39,16 +39,16 @@ if TYPE_CHECKING:
     import aqt.main
     import aqt.profiles
 
-Action = Literal["again", "easy", "show_answer", "replay"]
+Action = Literal["again", "good", "show_answer", "replay"]
 
-ACTIONS: tuple[Action, ...] = ("again", "easy", "show_answer", "replay")
+ACTIONS: tuple[Action, ...] = ("again", "good", "show_answer", "replay")
 
 # ease passed to the reviewer for the two grading actions
-ACTION_EASES: dict[str, Literal[1, 2, 3, 4]] = {"again": 1, "easy": 4}
+ACTION_EASES: dict[str, Literal[1, 2, 3, 4]] = {"again": 1, "good": 3}
 
 DEFAULT_KEYS: dict[Action, str] = {
     "again": "Ctrl+Alt+1",
-    "easy": "Ctrl+Alt+4",
+    "good": "Ctrl+Alt+3",
     "show_answer": "Ctrl+Alt+Space",
     "replay": "Ctrl+Alt+R",
 }
@@ -68,6 +68,10 @@ class PinToTopSettings:
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> PinToTopSettings:
         stored = data.get("keys") or {}
+        if "good" not in stored and isinstance(stored.get("easy"), str):
+            # the second grading action was Easy in earlier builds; keep the
+            # binding the user chose for it
+            stored = {**stored, "good": stored["easy"]}
         keys: dict[Action, str] = {}
         for action in ACTIONS:
             key = stored.get(action, DEFAULT_KEYS[action])
@@ -657,8 +661,8 @@ class GlobalReviewHotkeys(QObject):
 def action_label(action: Action) -> str:
     if action == "again":
         return tr.studying_again()
-    if action == "easy":
-        return tr.studying_easy()
+    if action == "good":
+        return tr.studying_good()
     if action == "show_answer":
         return tr.studying_show_answer()
     return tr.actions_replay_audio()

@@ -126,11 +126,11 @@ def test_caps_left_alone_outside_review() -> None:
 
 
 def test_key_without_caps_does_not_match_caps_binding() -> None:
-    hotkeys, _user32, fired = _hotkeys({"again": "Caps+1", "easy": "Ctrl+1"})
+    hotkeys, _user32, fired = _hotkeys({"again": "Caps+1", "good": "Ctrl+1"})
     assert not hotkeys._handle_key(0x31, True)
     hotkeys._user32.held.add(VK_CONTROL)
     assert hotkeys._handle_key(0x31, True)
-    assert fired == ["easy"]
+    assert fired == ["good"]
 
 
 def test_mouse_button_binding() -> None:
