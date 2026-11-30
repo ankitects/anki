@@ -45,26 +45,24 @@ class TagLimit(QDialog):
         self.open()
 
     def build_tag_lists(self) -> None:
-        def add_tag(tag: str, select: bool, list: QListWidget) -> None:
-            item = QListWidgetItem(tag.replace("_", " "))
-            list.addItem(item)
-            if select:
-                idx = list.indexFromItem(item)
-                list_selection_model = list.selectionModel()
-                assert list_selection_model is not None
-                list_selection_model.select(
-                    idx, QItemSelectionModel.SelectionFlag.Select
-                )
+        def populate(list: QListWidget, selected_rows: list[int]) -> None:
+            list.addItems(labels)
+            model = list.model()
+            selection_model = list.selectionModel()
+            assert model is not None and selection_model is not None
+            selection = QItemSelection()
+            for row in selected_rows:
+                idx = model.index(row, 0)
+                selection.select(idx, idx)
+            selection_model.select(selection, QItemSelectionModel.SelectionFlag.Select)
 
-        had_included_tag = False
+        labels = [tag.name.replace("_", " ") for tag in self.tags]
+        included = [i for i, tag in enumerate(self.tags) if tag.include]
+        excluded = [i for i, tag in enumerate(self.tags) if tag.exclude]
+        populate(self.form.activeList, included)
+        populate(self.form.inactiveList, excluded)
 
-        for tag in self.tags:
-            if tag.include:
-                had_included_tag = True
-            add_tag(tag.name, tag.include, self.form.activeList)
-            add_tag(tag.name, tag.exclude, self.form.inactiveList)
-
-        if had_included_tag:
+        if included:
             self.form.activeCheck.setChecked(True)
 
     def reject(self) -> None:
