@@ -6,10 +6,12 @@
 The feature is off by default. When it is enabled, the main window is kept
 above other windows and a low-level Windows keyboard hook watches for the
 four shortcuts configured here, so the card Anki is showing can be graded,
-flipped or replayed without leaving whatever else is in front. A shortcut can
-be a key or a mouse button; a low-level mouse hook is added only when one of
-them uses a mouse button. The hooks only swallow a shortcut while the reviewer
-is up; at any other time the input is passed on untouched.
+flipped or replayed without leaving whatever else is in front. Again and Good
+are only taken while the answer side is up, so a card is never graded unseen;
+the flip shortcut shows it. A shortcut can be a key or a mouse button; a
+low-level mouse hook is added only when one of them uses a mouse button. The
+hooks only swallow a shortcut while the reviewer is up; at any other time the
+input is passed on untouched.
 
 Caps Lock can be held as a modifier, e.g. "Caps+1". While the reviewer is up
 and a shortcut uses it, the hook keeps Caps Lock presses to itself; a tap with

@@ -673,9 +673,9 @@ class Reviewer:
     # System-wide shortcuts
     ##########################################################################
     # Unlike the in-app shortcuts, these can arrive while Anki is not the
-    # focused application, and while the question side is still shown, so the
-    # answer is revealed first and the grade applied once it is up. See
-    # aqt.pin_to_top.
+    # focused application. A grade is only taken while the answer side is up,
+    # so a card is never graded without being seen; the flip shortcut reveals
+    # it first. See aqt.pin_to_top.
 
     def flip_card_from_global_shortcut(self) -> None:
         """Show the answer side in response to a system-wide shortcut."""
@@ -695,44 +695,21 @@ class Reviewer:
         self.replayAudio()
 
     def answer_card_from_global_shortcut(self, ease: int) -> None:
-        """Grade the current card in response to a system-wide shortcut."""
+        """Grade the current card in response to a system-wide shortcut.
+
+        Only the answer side can be graded: on the question side the shortcut
+        is ignored, so a card is never graded before it has been shown.
+        """
         if ease not in (1, 2, 3, 4):
             return
         if not self._global_shortcut_ready():
             return
-        if self.state == "answer":
-            self._answerCard(cast(Literal[1, 2, 3, 4], ease))
+        if self.state != "answer":
             return
-        if self.state != "question":
-            # mid-transition to another card; don't guess which one is meant
-            return
-        assert self.card is not None
-        self._answer_once_shown(ease, self.card.id, attempts=40)
+        self._answerCard(cast(Literal[1, 2, 3, 4], ease))
 
     def _global_shortcut_ready(self) -> bool:
         return self.mw.state == "review" and self.card is not None
-
-    def _answer_once_shown(
-        self, ease: int, card_id: CardId, attempts: int, flipped: bool = False
-    ) -> None:
-        if self.mw.state != "review" or self.card is None or self.card.id != card_id:
-            return
-        if self.state == "question" and not flipped:
-            # the typed answer comes back from the webview, so the flip only
-            # lands on the callback; ask once and wait for it
-            self._getTypedAnswer()
-            flipped = True
-        if self.state == "answer":
-            self._answerCard(cast(Literal[1, 2, 3, 4], ease))
-            return
-        if self.state not in ("question", "answer") or attempts <= 0:
-            # moved on to another card, or the answer never arrived
-            return
-        self.mw.progress.single_shot(
-            50,
-            lambda: self._answer_once_shown(ease, card_id, attempts - 1, flipped),
-            False,
-        )
 
     def _linkHandler(self, url: str) -> None:
         if url == "ans":
