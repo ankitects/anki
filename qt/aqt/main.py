@@ -1044,6 +1044,8 @@ title="{}" {}>{}</button>""".format(
 
     def _set_always_on_top_natively(self, on: bool) -> bool:
         """Ask Windows to (un)set topmost, leaving the embedded webviews alone."""
+        if sys.platform != "win32":
+            return False
         try:
             import ctypes
             from ctypes import wintypes

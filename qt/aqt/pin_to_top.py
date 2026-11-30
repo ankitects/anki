@@ -422,7 +422,7 @@ class GlobalReviewHotkeys(QObject):
 
     def remove(self) -> None:
         for hook in (self._hook, self._mouse_hook):
-            if hook is None:
+            if hook is None or sys.platform != "win32":
                 continue
             try:
                 import ctypes
@@ -440,6 +440,9 @@ class GlobalReviewHotkeys(QObject):
         self._caps_used = False
 
     def _install_windows_hook(self) -> None:
+        if sys.platform != "win32":
+            # also tells the type checker the rest is Windows-only
+            return
         import ctypes
         from ctypes import wintypes
 
@@ -509,6 +512,8 @@ class GlobalReviewHotkeys(QObject):
         self._hook = hook
 
     def _install_windows_mouse_hook(self) -> None:
+        if sys.platform != "win32":
+            return
         import ctypes
         from ctypes import wintypes
 
