@@ -1044,6 +1044,8 @@ title="{}" {}>{}</button>""".format(
 
     def _set_always_on_top_natively(self, on: bool) -> bool:
         """Ask Windows to (un)set topmost, leaving the embedded webviews alone."""
+        if sys.platform != "win32":
+            return False
         try:
             import ctypes
             from ctypes import wintypes
@@ -1570,6 +1572,7 @@ title="{}" {}>{}</button>""".format(
         pin_to_top = QAction(tr.qt_misc_pin_to_top_menu(), self)
         m.menuTools.insertAction(m.actionNoteTypes, pin_to_top)
         qconnect(pin_to_top.triggered, self.on_pin_to_top)
+        m.menuTools.insertSeparator(m.actionNoteTypes)
         qconnect(m.action_check_for_updates.triggered, self.on_check_for_updates)
         qconnect(m.actionPreferences.triggered, self.onPrefs)
 
