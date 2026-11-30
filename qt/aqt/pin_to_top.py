@@ -614,9 +614,7 @@ class GlobalReviewHotkeys(QObject):
     def _tap_caps_lock(self) -> None:
         try:
             self._user32.keybd_event(VK_CAPITAL, 0, 0, INJECTED_MARKER)
-            self._user32.keybd_event(
-                VK_CAPITAL, 0, KEYEVENTF_KEYUP, INJECTED_MARKER
-            )
+            self._user32.keybd_event(VK_CAPITAL, 0, KEYEVENTF_KEYUP, INJECTED_MARKER)
         except Exception:
             pass
 
