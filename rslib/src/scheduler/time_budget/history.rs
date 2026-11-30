@@ -37,6 +37,16 @@ const ANSWER_CONDITION: &str = "r.ease between 1 and 4 and r.type in (0, 1, 2, 3
 /// learning start; other answers are the revlog kind + 1.
 const LEARN_START_STATE: i64 = 0;
 
+/// Where the review log stands, as [Collection::revlog_extent] reads it.
+struct RevlogExtent {
+    /// The highest revlog id, or 0 for an empty log.
+    last_id: i64,
+    /// How many entries the log holds.
+    count: i64,
+    /// How many of them are at or below the point already replayed.
+    kept: i64,
+}
+
 #[derive(Debug, Clone)]
 struct HistoryRow {
     review_id: i64,
@@ -238,9 +248,9 @@ impl Collection {
             Some(history) if same_day_zero(history.day_zero, zero) => history,
             _ => self.build_instant_history(&timing)?,
         };
-        let (last_revlog_id, revlog_count) = self.revlog_extent()?;
-        if (history.last_revlog_id != last_revlog_id || history.revlog_count != revlog_count)
-            && !self.append_instant_history(&mut history, &timing, last_revlog_id, revlog_count)?
+        let extent = self.revlog_extent(history.last_revlog_id)?;
+        if (history.last_revlog_id != extent.last_id || history.revlog_count != extent.count)
+            && !self.append_instant_history(&mut history, &timing, &extent)?
         {
             // The log no longer extends what was replayed, so a full replay
             // is needed to be exact. Until one happens, carry on from the
@@ -248,8 +258,8 @@ impl Collection {
             // in the model, rather than freezing it for the session (a
             // client with no background prefetch never rebuilds).
             history.stale = true;
-            history.last_revlog_id = last_revlog_id;
-            history.revlog_count = revlog_count;
+            history.last_revlog_id = extent.last_id;
+            history.revlog_count = extent.count;
         }
         Ok(self.state.instant_history.insert(history))
     }
@@ -266,11 +276,20 @@ impl Collection {
         Ok(true)
     }
 
-    fn revlog_extent(&self) -> Result<(i64, i64)> {
+    /// The highest revlog id, the number of entries, and the number of them
+    /// at or below `replayed_to`. All three come from one pass over the log,
+    /// as this is checked after every answer.
+    fn revlog_extent(&self, replayed_to: i64) -> Result<RevlogExtent> {
         Ok(self.storage.db.query_row(
-            "select coalesce(max(id), 0), count() from revlog",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            "select coalesce(max(id), 0), count(), coalesce(sum(id <= ?), 0) from revlog",
+            [replayed_to],
+            |row| {
+                Ok(RevlogExtent {
+                    last_id: row.get(0)?,
+                    count: row.get(1)?,
+                    kept: row.get(2)?,
+                })
+            },
         )?)
     }
 
@@ -280,17 +299,11 @@ impl Collection {
         &mut self,
         history: &mut InstantHistory,
         timing: &SchedTimingToday,
-        last_revlog_id: i64,
-        revlog_count: i64,
+        extent: &RevlogExtent,
     ) -> Result<bool> {
         // The replayed entries must all still be there, with nothing older
         // added (an undo, Check Database or a sync can change them).
-        let kept: i64 = self.storage.db.query_row(
-            "select count() from revlog where id <= ?",
-            [history.last_revlog_id],
-            |row| row.get(0),
-        )?;
-        if kept != history.revlog_count || last_revlog_id < history.last_revlog_id {
+        if extent.kept != history.revlog_count || extent.last_id < history.last_revlog_id {
             return Ok(false);
         }
         let resets: i64 = self.storage.db.query_row(
@@ -316,15 +329,15 @@ impl Collection {
             ));
         }
         history.replay(inputs)?;
-        history.last_revlog_id = last_revlog_id;
-        history.revlog_count = revlog_count;
+        history.last_revlog_id = extent.last_id;
+        history.revlog_count = extent.count;
         Ok(true)
     }
 
     fn build_instant_history(&mut self, timing: &SchedTimingToday) -> Result<InstantHistory> {
         let started = std::time::Instant::now();
         let mut history = InstantHistory::new(timing)?;
-        let (last_revlog_id, revlog_count) = self.revlog_extent()?;
+        let extent = self.revlog_extent(0)?;
         let rows = self.instant_history_rows(None)?;
         let starts = replay_starts(&rows);
         let mut inputs = Vec::with_capacity(REPLAY_CHUNK);
@@ -342,8 +355,8 @@ impl Collection {
             }
         }
         history.replay(inputs)?;
-        history.last_revlog_id = last_revlog_id;
-        history.revlog_count = revlog_count;
+        history.last_revlog_id = extent.last_id;
+        history.revlog_count = extent.count;
         tracing::debug!(
             reviews = replayed,
             elapsed_ms = started.elapsed().as_millis() as u64,
@@ -354,6 +367,12 @@ impl Collection {
 
     /// Answers in review order, after each card's latest Forget. With
     /// `after`, only entries newer than that revlog id.
+    ///
+    /// The Forgets are only looked up for a full replay. Picking up newer
+    /// entries does not need them: a Forget of its own after that point
+    /// sends [Collection::append_instant_history] off to a full replay
+    /// instead, and an earlier one is older than every entry fetched here.
+    /// Looking them up anyway would read the whole log after every answer.
     fn instant_history_rows(&mut self, after: Option<i64>) -> Result<Vec<HistoryRow>> {
         let presets: HashMap<i64, i64> = self
             .storage
@@ -361,12 +380,24 @@ impl Collection {
             .into_iter()
             .filter_map(|deck| deck.config_id().map(|config| (deck.id.0, config.0)))
             .collect();
-        let sql = format!(
-            "with latest_resets as (
+        let columns = "select r.id, r.cid, c.nid,
+  case when c.odid != 0 then c.odid else c.did end, r.ease, r.time, r.type";
+        let sql = if after.is_some() {
+            format!(
+                "{columns}
+from revlog r
+join cards c on c.id = r.cid
+where {ANSWER_CONDITION}
+  and c.type != 0
+  and r.id > ?
+order by r.id"
+            )
+        } else {
+            format!(
+                "with latest_resets as (
   select cid, max(id) as reset_id from revlog where {RESET_CONDITION} group by cid
 )
-select r.id, r.cid, c.nid, case when c.odid != 0 then c.odid else c.did end,
-  r.ease, r.time, r.type
+{columns}
 from revlog r
 join cards c on c.id = r.cid
 left join latest_resets resets on resets.cid = r.cid
@@ -375,7 +406,8 @@ where {ANSWER_CONDITION}
   and r.id > coalesce(resets.reset_id, 0)
   and r.id > ?
 order by r.id"
-        );
+            )
+        };
         let mut stmt = self.storage.db.prepare(&sql)?;
         let rows = stmt
             .query_map([after.unwrap_or(0)], |row| {
@@ -603,6 +635,62 @@ mod test {
             },
             false,
         )?;
+        Ok(())
+    }
+
+    fn add_forget(col: &mut Collection, card: CardId, days_ago: i64) -> Result<()> {
+        col.storage.add_revlog_entry(
+            &crate::revlog::RevlogEntry {
+                id: RevlogId(TimestampMillis::now().0 - days_ago * 86_400_000),
+                cid: card,
+                button_chosen: 0,
+                ease_factor: 0,
+                taken_millis: 0,
+                review_kind: crate::revlog::RevlogReviewKind::Manual,
+                ..Default::default()
+            },
+            false,
+        )?;
+        Ok(())
+    }
+
+    /// Picking up new answers no longer looks the Forgets up, so this covers
+    /// both halves of that: a new Forget still forces a full replay, and the
+    /// answers picked up after an older one match a replay of the whole log.
+    #[test]
+    fn a_forget_is_replayed_and_later_answers_are_picked_up() -> Result<()> {
+        let mut col = Collection::new();
+        let mut card = Card::new(NoteId(1), 0, DeckId(1), 0);
+        card.ctype = CardType::Review;
+        card.queue = CardQueue::Review;
+        col.storage.add_card(&mut card)?;
+        add_answer(&mut col, card.id, 20, 0)?;
+        add_answer(&mut col, card.id, 10, 0)?;
+        let timing = col.timing_today()?;
+        let query = [QueryCard {
+            card: &card,
+            preset_id: Some(1),
+        }];
+        let with_history = col.instant_history()?.predict(&query, &timing)?;
+
+        // a Forget drops the card's earlier answers, which only a replay can
+        // do, so the model is marked stale until one happens
+        add_forget(&mut col, card.id, 5)?;
+        add_answer(&mut col, card.id, 4, 0)?;
+        assert!(col.instant_history()?.stale);
+        assert!(col.rebuild_stale_instant_history()?);
+        let forgotten = col.instant_history()?.predict(&query, &timing)?;
+        assert_ne!(forgotten, with_history);
+
+        // answers after it are picked up without replaying, and come to the
+        // same state as replaying the whole log would
+        add_answer(&mut col, card.id, 0, 1000)?;
+        let history = col.instant_history()?;
+        assert!(!history.stale);
+        let picked_up = history.predict(&query, &timing)?;
+        assert_ne!(picked_up, forgotten);
+        col.state.instant_history = None;
+        assert_eq!(col.instant_history()?.predict(&query, &timing)?, picked_up);
         Ok(())
     }
 

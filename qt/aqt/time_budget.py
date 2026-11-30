@@ -967,10 +967,35 @@ def open_time_budget_dialog(mw: aqt.main.AnkiQt) -> TimeBudgetDialog:
     return TimeBudgetDialog(mw)
 
 
+# How long to leave the window alone before scoring the next batch. The
+# scoring runs on a background thread, but every thread shares one lock on
+# the collection, and the main thread takes that lock again the moment an
+# answer is written (to redraw the undo menu). Scoring straight from the
+# hook would hold it up there, and the card that was just graded would stay
+# on screen until the scoring finished. Nothing needs the batch until the
+# next answer, so it waits for the new card to be up first.
+PREFETCH_DELAY_MS = 100
+
+_prefetch_queued = False
+
+
 def _prefetch_after_question(_card: Card) -> None:
     """Score the next batch of a time-budget session while the question is
     on screen, so the next card rarely waits for it. A no-op unless the
     current batch is running low (see rslib/src/scheduler/time_budget)."""
+    global _prefetch_queued
+
+    if _prefetch_queued or aqt.mw is None:
+        return
+    _prefetch_queued = True
+    # single_shot also holds this back while an operation is in progress
+    aqt.mw.progress.single_shot(PREFETCH_DELAY_MS, _start_prefetch, False)
+
+
+def _start_prefetch() -> None:
+    global _prefetch_queued
+
+    _prefetch_queued = False
     mw = aqt.mw
     if mw is None or mw.col is None:
         return

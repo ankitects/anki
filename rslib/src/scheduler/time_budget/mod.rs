@@ -1800,4 +1800,101 @@ mod test {
         assert_eq!(budget.threshold(0), 0.60);
         assert_eq!(budget.threshold(-30), 0.60);
     }
+
+    /// What the reviewer waits on between one answer and the next card, and
+    /// what the background prefetch then costs.
+    ///
+    /// cargo test --release -p anki --lib time_budget_answer_speed --
+    /// --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn time_budget_answer_speed() -> Result<()> {
+        use crate::scheduler::answering::CardAnswer;
+        use crate::scheduler::answering::Rating;
+
+        let mut col = Collection::new();
+        let deck = DeckAdder::new("Bench").add(&mut col);
+        let cards = 5_000;
+        let reviews_per_card = 40;
+        let now = TimestampMillis::now().0;
+        col.transact_no_undo(|col| {
+            for index in 0..cards {
+                let mut card = Card::new(NoteId(index + 1), 0, deck.id, 0);
+                card.ctype = crate::card::CardType::Review;
+                card.queue = CardQueue::Review;
+                card.interval = 10;
+                card.ease_factor = 2500;
+                col.storage.add_card(&mut card)?;
+                for review in 0..reviews_per_card {
+                    col.storage.add_revlog_entry(
+                        &RevlogEntry {
+                            id: RevlogId(
+                                now - (reviews_per_card - review) * DAY_MILLIS + index * 10,
+                            ),
+                            cid: card.id,
+                            button_chosen: if review % 7 == 0 { 1 } else { 3 },
+                            interval: 10,
+                            ease_factor: 2500,
+                            taken_millis: 4_000,
+                            review_kind: if review == 0 {
+                                RevlogReviewKind::Learning
+                            } else {
+                                RevlogReviewKind::Review
+                            },
+                            ..Default::default()
+                        },
+                        false,
+                    )?;
+                }
+            }
+            Ok(())
+        })?;
+        col.set_current_deck(deck.id)?;
+        set_budget(
+            &mut col,
+            deck.id,
+            DeckTimeBudget {
+                minutes: 30,
+                max_dr: 100,
+                ..Default::default()
+            },
+        );
+
+        // the deck list warms the model up before the first card
+        let started = std::time::Instant::now();
+        col.instant_history()?;
+        println!("replayed {} reviews in {:?}", cards * reviews_per_card, started.elapsed());
+        let started = std::time::Instant::now();
+        col.prefetch_time_budget_cards()?;
+        println!("first batch scored in {:?}", started.elapsed());
+
+        for answer in 0..12 {
+            let started = std::time::Instant::now();
+            let queued = col.get_queued_cards(1, false)?;
+            let fetch = started.elapsed();
+            let card = queued.cards.first().expect("a card to answer");
+            let mut card_answer = CardAnswer {
+                card_id: card.card.id,
+                current_state: card.states.current,
+                new_state: card.states.good,
+                rating: Rating::Good,
+                answered_at: TimestampMillis::now(),
+                milliseconds_taken: 4_000,
+                custom_data: None,
+                from_queue: true,
+            };
+            let started = std::time::Instant::now();
+            col.answer_card(&mut card_answer)?;
+            let answered = started.elapsed();
+            let started = std::time::Instant::now();
+            let scored = col.prefetch_time_budget_cards()?;
+            let prefetch = started.elapsed();
+            println!(
+                "answer {answer}: next card in {fetch:?}, answer in {answered:?}, \
+                 prefetch in {prefetch:?}{}",
+                if scored { " (scored a batch)" } else { "" }
+            );
+        }
+        Ok(())
+    }
 }
