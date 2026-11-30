@@ -133,7 +133,7 @@ fn maybe_quote(txt: &str) -> String {
 /// whitespace and brackets.
 fn needs_quotation(txt: &str) -> bool {
     static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new("(?i)^and$|^or$|^-.| |\u{3000}|\\(|\\)").unwrap());
+        LazyLock::new(|| Regex::new(r"(?i)^and$|^or$|^-.|[\s()]").unwrap());
     RE.is_match(txt)
 }
 

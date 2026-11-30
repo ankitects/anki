@@ -8,11 +8,11 @@ use nom::branch::alt;
 use nom::bytes::complete::escaped;
 use nom::bytes::complete::is_not;
 use nom::bytes::complete::tag;
+use nom::bytes::take_till1;
 use nom::character::complete::alphanumeric1;
 use nom::character::complete::anychar;
 use nom::character::complete::char;
-use nom::character::complete::none_of;
-use nom::character::complete::one_of;
+use nom::character::complete::satisfy;
 use nom::combinator::map;
 use nom::combinator::recognize;
 use nom::combinator::verify;
@@ -228,7 +228,7 @@ fn group_inner(input: &str) -> IResult<'_, Vec<Node>> {
 }
 
 fn whitespace0(s: &str) -> IResult<'_, Vec<char>> {
-    many0(one_of(" \u{3000}")).parse(s)
+    many0(satisfy(char::is_whitespace)).parse(s)
 }
 
 /// Optional leading space, then a (negated) group or text
@@ -272,7 +272,11 @@ fn quoted_term(s: &str) -> IResult<'_, Node> {
 /// eg deck:"foo bar" - quotes must come after the :
 fn partially_quoted_term(s: &str) -> IResult<'_, Node> {
     let (remaining, (key, val)) = separated_pair(
-        escaped(is_not("\"(): \u{3000}\\"), '\\', none_of(" \u{3000}")),
+        escaped(
+            take_till1(|c: char| c.is_whitespace() || "\"():\\".contains(c)),
+            '\\',
+            satisfy(|c| !c.is_whitespace()),
+        ),
         char(':'),
         quoted_term_str,
     )
@@ -285,7 +289,12 @@ fn partially_quoted_term(s: &str) -> IResult<'_, Node> {
 
 /// Unquoted text, terminated by whitespace or unescaped ", ( or )
 fn unquoted_term(s: &str) -> IResult<'_, Node> {
-    match escaped(is_not("\"() \u{3000}\\"), '\\', none_of(" \u{3000}"))(s) {
+    match escaped(
+        take_till1(|c: char| c.is_whitespace() || "\"()\\".contains(c)),
+        '\\',
+        satisfy(|c| !c.is_whitespace()),
+    )(s)
+    {
         Ok((tail, term)) => {
             if term.is_empty() {
                 Err(parse_error(s))
@@ -298,14 +307,18 @@ fn unquoted_term(s: &str) -> IResult<'_, Node> {
             }
         }
         Err(err) => {
-            if let nom::Err::Error((c, NomErrorKind::NoneOf)) = err {
+            if let nom::Err::Error((c, NomErrorKind::Satisfy)) = err {
                 Err(parse_failure(
                     s,
                     FailKind::UnknownEscape {
                         provided: format!("\\{c}"),
                     },
                 ))
-            } else if "\"() \u{3000}".contains(s.chars().next().unwrap()) {
+            } else if s
+                .chars()
+                .next()
+                .is_some_and(|c| "\"()".contains(c) || c.is_whitespace())
+            {
                 Err(parse_error(s))
             } else {
                 // input ends in an odd number of backslashes
