@@ -1863,7 +1863,11 @@ mod test {
         // the deck list warms the model up before the first card
         let started = std::time::Instant::now();
         col.instant_history()?;
-        println!("replayed {} reviews in {:?}", cards * reviews_per_card, started.elapsed());
+        println!(
+            "replayed {} reviews in {:?}",
+            cards * reviews_per_card,
+            started.elapsed()
+        );
         let started = std::time::Instant::now();
         col.prefetch_time_budget_cards()?;
         println!("first batch scored in {:?}", started.elapsed());
