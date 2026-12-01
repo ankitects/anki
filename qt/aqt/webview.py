@@ -29,7 +29,7 @@ from aqt.operations import OpChanges
 from aqt.qt import *
 from aqt.qt import sip
 from aqt.theme import theme_manager
-from aqt.utils import askUser, is_gesture_or_zoom_event, openLink, showInfo, tr
+from aqt.utils import is_gesture_or_zoom_event, openLink, tr
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +145,16 @@ _bridge_script = _create_bridge_script()
 
 _profile_with_api_access: QWebEngineProfile | None = None
 _profile_without_api_access: QWebEngineProfile | None = None
+
+
+def _js_dialog(
+    text: str, buttons: QMessageBox.StandardButton, icon: QMessageBox.Icon
+) -> QMessageBox:
+    from aqt import mw
+
+    mb = QMessageBox(icon, "Anki", text, buttons, mw.app.activeWindow() or mw)
+    mb.setTextFormat(Qt.TextFormat.PlainText)
+    return mb
 
 
 class AnkiWebPage(QWebEnginePage):
@@ -313,13 +323,23 @@ class AnkiWebPage(QWebEnginePage):
         if text is None:
             return
 
-        showInfo(text)
+        dialog = _js_dialog(
+            text,
+            QMessageBox.StandardButton.Ok,
+            QMessageBox.Icon.Information,
+        )
+        dialog.exec()
 
     def javaScriptConfirm(self, frame: Any, text: str | None) -> bool:
         if text is None:
             return False
 
-        return askUser(text)
+        dialog = _js_dialog(
+            text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.Icon.Question,
+        )
+        return dialog.exec() == QMessageBox.StandardButton.Yes
 
 
 # Add-ons
