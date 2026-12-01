@@ -17,6 +17,10 @@ Caps Lock can be held as a modifier, e.g. "Caps+1". While the reviewer is up
 and a shortcut uses it, the hook keeps Caps Lock presses to itself; a tap with
 nothing else pressed is replayed on release so Caps Lock still toggles.
 
+The number pad is a separate set of keys: its 3 is "Num3" and is not answered
+by the 3 in the number row, and the same goes for its Enter, its operators and
+the navigation keys it doubles as while Num Lock is off.
+
 On platforms other than Windows the window still stays on top, but there is
 no supported backend for the system-wide keys, so they are left to Anki's
 in-app shortcuts.
@@ -102,6 +106,8 @@ HC_ACTION = 0
 WM_KEYDOWN = 0x0100
 WM_SYSKEYDOWN = 0x0104
 KEYEVENTF_KEYUP = 0x0002
+# set on a low-level keyboard event that came from an extended key
+LLKHF_EXTENDED = 0x0001
 
 WM_LBUTTONDOWN = 0x0201
 WM_LBUTTONUP = 0x0202
@@ -125,6 +131,26 @@ VK_MENU = 0x12
 VK_CAPITAL = 0x14
 VK_LWIN = 0x5B
 VK_RWIN = 0x5C
+
+VK_CLEAR = 0x0C
+VK_RETURN = 0x0D
+VK_PRIOR = 0x21
+VK_NEXT = 0x22
+VK_END = 0x23
+VK_HOME = 0x24
+VK_LEFT = 0x25
+VK_UP = 0x26
+VK_RIGHT = 0x27
+VK_DOWN = 0x28
+VK_INSERT = 0x2D
+VK_DELETE = 0x2E
+VK_NUMPAD0 = 0x60
+VK_MULTIPLY = 0x6A
+VK_ADD = 0x6B
+VK_SEPARATOR = 0x6C
+VK_SUBTRACT = 0x6D
+VK_DECIMAL = 0x6E
+VK_DIVIDE = 0x6F
 
 # Tags the Caps Lock taps we replay, so the hook lets them through.
 INJECTED_MARKER = 0x414E4B49
@@ -182,34 +208,60 @@ MOUSE_MESSAGES: dict[int, tuple[int, bool]] = {
 }
 
 # key sequence name -> virtual key code, for the keys that are not a plain
-# letter, digit or piece of punctuation
+# letter, digit or piece of punctuation, and that the number pad does not
+# share. Spaces are ignored in a name, so "Num Lock" lands here too.
 NAMED_KEYS: dict[str, int] = {
     "space": 0x20,
     "tab": 0x09,
     "backtab": 0x09,
     "backspace": 0x08,
-    "return": 0x0D,
-    "enter": 0x0D,
     "esc": 0x1B,
     "escape": 0x1B,
-    "ins": 0x2D,
-    "insert": 0x2D,
-    "del": 0x2E,
-    "delete": 0x2E,
-    "home": 0x24,
-    "end": 0x23,
-    "pgup": 0x21,
-    "pageup": 0x21,
-    "pgdown": 0x22,
-    "pagedown": 0x22,
-    "left": 0x25,
-    "up": 0x26,
-    "right": 0x27,
-    "down": 0x28,
     "numlock": 0x90,
     "scrolllock": 0x91,
     "pause": 0x13,
     "print": 0x2C,
+    "printscreen": 0x2C,
+}
+
+# "Num" + name -> virtual key code, for the number pad keys Windows gives a
+# code of their own, so they are told apart from the main keyboard's twin by
+# the code alone. The pad's digits are handled in _numpad_key().
+NUMPAD_KEYS: dict[str, int] = {
+    "*": VK_MULTIPLY,
+    "+": VK_ADD,
+    ",": VK_SEPARATOR,
+    "-": VK_SUBTRACT,
+    ".": VK_DECIMAL,
+    "/": VK_DIVIDE,
+    # the pad's 5 with Num Lock off; it is on no other key
+    "clear": VK_CLEAR,
+}
+
+# The keys the number pad reports under the same virtual key as a key on the
+# main keyboard: Enter, and the navigation keys the pad doubles as while Num
+# Lock is off. Only the extended-key flag of a low-level keyboard event tells
+# those apart - the main keyboard's navigation block sets it and the pad does
+# not, while for Enter it is the pad's that sets it. Name -> the virtual key,
+# and the flag the main keyboard's key carries; the pad's twin, spelled
+# "Num" + name, needs the other value.
+SHARED_KEYS: dict[str, tuple[int, bool]] = {
+    "return": (VK_RETURN, False),
+    "enter": (VK_RETURN, False),
+    "ins": (VK_INSERT, True),
+    "insert": (VK_INSERT, True),
+    "del": (VK_DELETE, True),
+    "delete": (VK_DELETE, True),
+    "home": (VK_HOME, True),
+    "end": (VK_END, True),
+    "pgup": (VK_PRIOR, True),
+    "pageup": (VK_PRIOR, True),
+    "pgdown": (VK_NEXT, True),
+    "pagedown": (VK_NEXT, True),
+    "left": (VK_LEFT, True),
+    "up": (VK_UP, True),
+    "right": (VK_RIGHT, True),
+    "down": (VK_DOWN, True),
 }
 
 # punctuation -> virtual key code on a US layout; other layouts place these
@@ -255,13 +307,17 @@ PUNCTUATION_KEYS: dict[str, int] = {
 class Shortcut:
     """A key sequence, as the Windows hooks need to see it."""
 
-    # the key or mouse button; a digit also matches its numpad twin
-    codes: tuple[int, ...]
+    # the virtual key of the key or mouse button
+    code: int
     modifiers: frozenset[Modifier]
+    # the extended-key flag the event must carry, for the keys the number pad
+    # shares a virtual key with the main keyboard; None when nothing else uses
+    # the key, so the flag does not matter
+    extended: bool | None = None
 
     @property
     def is_mouse(self) -> bool:
-        return any(code in MOUSE_CODES for code in self.codes)
+        return self.code in MOUSE_CODES
 
 
 def parse_shortcut(text: str) -> Shortcut | None:
@@ -273,6 +329,9 @@ def parse_shortcut(text: str) -> Shortcut | None:
     # a trailing "+" is the key, not a separator
     if text.endswith("+"):
         parts = [part for part in text[:-1].split("+") if part] + ["+"]
+        if len(parts) >= 2 and parts[-2].strip().lower() == "num":
+            # "Num+" is the number pad's plus, not a part called "Num"
+            parts[-2:] = ["Num+"]
     else:
         parts = [part for part in text.split("+") if part]
     if not parts:
@@ -286,36 +345,63 @@ def parse_shortcut(text: str) -> Shortcut | None:
             return None
         modifiers.add(modifier)
 
-    codes = _key_codes(parts[-1].strip())
-    if not codes:
+    key = _lookup_key(parts[-1].strip())
+    if key is None:
         return None
-    if not modifiers and BUTTONS_NEEDING_MODIFIER.intersection(codes):
+    code, extended = key
+    if not modifiers and code in BUTTONS_NEEDING_MODIFIER:
         return None
-    return Shortcut(codes=codes, modifiers=frozenset(modifiers))
+    return Shortcut(code=code, modifiers=frozenset(modifiers), extended=extended)
 
 
-def _key_codes(name: str) -> tuple[int, ...]:
+def _lookup_key(name: str) -> tuple[int, bool | None] | None:
+    """The virtual key a key sequence's last part names, with the extended-key
+    flag the event must carry, or None when the name is not a key we can see."""
     if not name:
-        return ()
-    lowered = name.lower()
+        return None
+    lowered = name.lower().replace(" ", "")
+    if lowered.startswith("num") and (key := _numpad_key(lowered[3:])):
+        return key
+    if shared := SHARED_KEYS.get(lowered):
+        return shared
     if code := NAMED_KEYS.get(lowered):
-        return (code,)
+        return (code, None)
     if code := MOUSE_BUTTONS.get(lowered):
-        return (code,)
+        return (code, None)
     if lowered.startswith("f") and lowered[1:].isdigit():
         number = int(lowered[1:])
         if 1 <= number <= 24:
-            return (0x70 + number - 1,)
+            return (0x70 + number - 1, None)
     if len(name) == 1:
         char = name.upper()
         if char.isdigit():
-            # the main row and the numpad; both read as the same key here
-            return (ord(char), 0x60 + int(char))
+            # the number row only; the pad's digits are "Num0" to "Num9"
+            return (ord(char), None)
         if "A" <= char <= "Z":
-            return (ord(char),)
+            return (ord(char), None)
         if code := PUNCTUATION_KEYS.get(char):
-            return (code,)
-    return ()
+            return (code, None)
+    return None
+
+
+def _numpad_key(name: str) -> tuple[int, bool | None] | None:
+    """The same, for what follows the "Num" of a number pad key."""
+    if len(name) == 1 and name.isdigit():
+        return (VK_NUMPAD0 + int(name), None)
+    if code := NUMPAD_KEYS.get(name):
+        return (code, None)
+    if shared := SHARED_KEYS.get(name):
+        # the twin of a key on the main keyboard, so it is the extended-key
+        # flag that separates them
+        code, extended = shared
+        return (code, not extended)
+    return None
+
+
+def numpad_name(name: str) -> str:
+    """The number pad's spelling of a key, where the pad has that key."""
+    prefixed = f"Num{name}"
+    return prefixed if _lookup_key(prefixed) else name
 
 
 def shortcut_has_modifier(text: str) -> bool:
@@ -356,7 +442,8 @@ class GlobalReviewHotkeys(QObject):
         self._user32: Any = None
         # virtual key code -> candidate bindings, most specific first
         self._bindings: dict[int, list[tuple[Shortcut, Action]]] = {}
-        self._swallowed: set[int] = set()
+        # the (virtual key, extended-key flag) pairs whose press we swallowed
+        self._swallowed: set[tuple[int, bool | None]] = set()
         # Caps Lock as a modifier: whether a shortcut uses it, whether it is
         # held, whether its press was swallowed, and whether anything else was
         # pressed while it was held (so the release should not toggle it)
@@ -400,8 +487,7 @@ class GlobalReviewHotkeys(QObject):
             shortcut = parse_shortcut(settings.keys.get(action, ""))
             if shortcut is None:
                 continue
-            for code in shortcut.codes:
-                bindings.setdefault(code, []).append((shortcut, action))
+            bindings.setdefault(shortcut.code, []).append((shortcut, action))
         for candidates in bindings.values():
             # so that Ctrl+Alt+R wins over a plain R on the same key
             candidates.sort(key=lambda pair: len(pair[0].modifiers), reverse=True)
@@ -499,7 +585,9 @@ class GlobalReviewHotkeys(QObject):
                     ).contents
                     if event.dwExtraInfo != INJECTED_MARKER:
                         swallow = self._handle_key(
-                            event.vkCode, w_param in (WM_KEYDOWN, WM_SYSKEYDOWN)
+                            event.vkCode,
+                            w_param in (WM_KEYDOWN, WM_SYSKEYDOWN),
+                            bool(event.flags & LLKHF_EXTENDED),
                         )
             except Exception:
                 swallow = False
@@ -569,18 +657,23 @@ class GlobalReviewHotkeys(QObject):
     # Key handling
     ######################################################################
 
-    def _handle_key(self, vk_code: int, is_down: bool) -> bool:
+    def _handle_key(
+        self, vk_code: int, is_down: bool, extended: bool | None = None
+    ) -> bool:
         """Return True to keep the event from reaching other applications.
 
-        Mouse buttons come through here too, as their virtual keys."""
+        extended is the event's extended-key flag, which is what separates the
+        number pad's Enter and navigation keys from the main keyboard's; None
+        when there is none to read. Mouse buttons come through here too, as
+        their virtual keys."""
         if vk_code == VK_CAPITAL and self._caps_is_modifier:
             return self._handle_caps(is_down)
 
         if not is_down:
-            if vk_code in self._swallowed:
+            if (vk_code, extended) in self._swallowed:
                 # the press was ours, so the release is too; a release on its
                 # own confuses applications that tracked neither
-                self._swallowed.discard(vk_code)
+                self._swallowed.discard((vk_code, extended))
                 return True
             return False
 
@@ -596,8 +689,15 @@ class GlobalReviewHotkeys(QObject):
             return False
 
         for shortcut, action in candidates:
+            if (
+                shortcut.extended is not None
+                and extended is not None
+                and shortcut.extended != extended
+            ):
+                # the twin of this key on the other half of the keyboard
+                continue
             if self._modifiers_held(shortcut.modifiers):
-                self._swallowed.add(vk_code)
+                self._swallowed.add((vk_code, extended))
                 self.triggered.emit(action)
                 return True
         return False
@@ -745,6 +845,9 @@ class ShortcutEdit(QLineEdit):
     def keyPressEvent(self, evt: QKeyEvent | None) -> None:
         assert evt is not None
         key = evt.key()
+        # the number pad is recorded as its own set of keys, so its modifier
+        # is read here rather than kept as part of the shortcut
+        keypad = bool(evt.modifiers() & Qt.KeyboardModifier.KeypadModifier)
         modifiers = evt.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
         if key == Qt.Key.Key_CapsLock:
             self._caps_held = True
@@ -759,10 +862,13 @@ class ShortcutEdit(QLineEdit):
             key in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
             and not modifiers
             and not self._caps_held
+            and not keypad
         ):
             self.set_shortcut("")
             return
         name = QKeySequence(key).toString(QKeySequence.SequenceFormat.PortableText)
+        if keypad:
+            name = numpad_name(name)
         text = shortcut_text(modifiers, self._caps_held, name)
         if parse_shortcut(text) is None:
             # a key the hooks can't see; keep what was there
