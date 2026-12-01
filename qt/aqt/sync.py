@@ -69,6 +69,7 @@ def handle_sync_error(mw: aqt.main.AnkiQt, err: Exception) -> None:
     if isinstance(err, SyncError):
         if err.kind is SyncErrorKind.AUTH:
             mw.pm.clear_sync_auth()
+            mw.pm.save()
     elif isinstance(err, Interrupted):
         # no message to show
         return
@@ -326,6 +327,7 @@ def sync_login(
 
         mw.pm.set_sync_key(auth.hkey)
         mw.pm.set_sync_username(username)
+        mw.pm.save()
 
         on_success()
 
