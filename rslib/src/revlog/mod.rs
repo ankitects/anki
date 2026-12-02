@@ -76,19 +76,19 @@ pub enum RevlogReviewKind {
 }
 
 impl RevlogEntry {
-    pub(crate) fn interval_secs(&self) -> f32 {
+    pub(crate) fn interval_secs(&self) -> u64 {
         if self.interval > 0 {
-            self.interval as f32 * 86_400.0
+            self.interval as u64 * 86_400
         } else {
-            -(self.interval as f32)
+            self.interval.unsigned_abs() as u64
         }
     }
 
-    pub(crate) fn last_interval_secs(&self) -> f32 {
+    pub(crate) fn last_interval_secs(&self) -> u64 {
         if self.last_interval > 0 {
-            self.last_interval as f32 * 86_400.0
+            self.last_interval as u64 * 86_400
         } else {
-            -(self.last_interval as f32)
+            self.last_interval.unsigned_abs() as u64
         }
     }
 
