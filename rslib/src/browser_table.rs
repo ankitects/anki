@@ -343,6 +343,21 @@ fn rendered_nodes_to_str(nodes: &[RenderedNode]) -> String {
     prettify_av_tags(txt)
 }
 
+/// Mean interval in seconds of the review/relearn cards, or None if there are
+/// none. New and learning cards are ignored.
+fn average_review_interval_secs(cards: &[Card]) -> Option<f32> {
+    let intervals: Vec<f32> = cards
+        .iter()
+        .filter(|c| matches!(c.ctype, CardType::Review | CardType::Relearn))
+        .map(|c| c.interval as f32)
+        .collect();
+    if intervals.is_empty() {
+        None
+    } else {
+        Some(intervals.iter().sum::<f32>() * 86400.0 / (intervals.len() as f32))
+    }
+}
+
 impl RowContext {
     fn new(
         col: &mut Collection,
@@ -590,21 +605,9 @@ impl RowContext {
                 CardType::Review | CardType::Relearn => (),
             }
         }
-        let intervals: Vec<f32> = self
-            .cards
-            .iter()
-            .filter(|c| matches!(c.ctype, CardType::Review | CardType::Relearn))
-            .map(|c| c.interval as f32)
-            .collect();
-        if intervals.is_empty() {
-            "".into()
-        } else {
-            time_span(
-                intervals.iter().sum::<f32>() * 86400.0 / (intervals.len() as f32),
-                &self.tr,
-                false,
-            )
-        }
+        average_review_interval_secs(&self.cards)
+            .map(|secs| time_span(secs, &self.tr, false))
+            .unwrap_or_default()
     }
 
     fn card_mod_str(&self) -> String {
@@ -681,5 +684,52 @@ impl RowContext {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    fn card(ctype: CardType, interval: u32) -> Card {
+        Card {
+            ctype,
+            interval,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn average_review_interval_ignores_new_and_learning_cards() {
+        assert_eq!(average_review_interval_secs(&[]), None);
+        assert_eq!(
+            average_review_interval_secs(&[card(CardType::New, 0), card(CardType::Learn, 0)]),
+            None
+        );
+        assert_eq!(
+            average_review_interval_secs(&[
+                card(CardType::New, 0),
+                card(CardType::Review, 1),
+                card(CardType::Relearn, 3),
+            ]),
+            Some(2.0 * 86_400.0)
+        );
+    }
+
+    #[test]
+    fn average_review_interval_does_not_overflow() {
+        assert_eq!(
+            average_review_interval_secs(&[
+                card(CardType::Review, 30000),
+                card(CardType::Review, 30000)
+            ]),
+            Some(30_000.0 * 86_400.0)
+        );
+        assert_eq!(
+            average_review_interval_secs(&[
+                card(CardType::Review, 65536), // 2^16 to keep the f32 result exact
+            ]),
+            Some(5_662_310_400.0)
+        );
     }
 }
