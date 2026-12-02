@@ -949,11 +949,13 @@ mod test {
     use crate::card::CardType;
     use crate::collection::Collection;
     use crate::deckconfig::DeckConfig;
+    use crate::deckconfig::ReviewCardOrder;
     use crate::notes::NoteId;
     use crate::revlog::RevlogEntry;
     use crate::revlog::RevlogId;
     use crate::revlog::RevlogReviewKind;
     use crate::scheduler::timing::SchedTimingToday;
+    use crate::storage::card::review_order_sql;
     use crate::storage::SqliteStorage;
     use crate::timestamp::TimestampSecs;
     use crate::types::Usn;
