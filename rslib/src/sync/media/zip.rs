@@ -6,6 +6,7 @@ use std::io;
 use std::io::Read;
 use std::io::Write;
 
+use anki_io::filename_is_safe;
 use serde::Deserialize;
 use serde_tuple::Serialize_tuple;
 use unicode_normalization::is_nfc;
@@ -81,11 +82,13 @@ pub fn zip_files_for_upload(entries_: Vec<(String, Option<Vec<u8>>)>) -> Result<
     Ok(zip.finish().or_sync_error()?.into_inner())
 }
 
+#[derive(Debug)]
 pub struct UploadedChange {
     pub nfc_filename: String,
     pub kind: UploadedChangeKind,
 }
 
+#[derive(Debug)]
 pub enum UploadedChangeKind {
     AddOrReplace {
         nonempty_data: Vec<u8>,
@@ -116,6 +119,9 @@ pub fn unzip_and_validate_files(zip_data: &[u8]) -> Result<Vec<UploadedChange>> 
             }
             if entry.actual_filename.contains(std::path::is_separator) {
                 invalid_input!("filename contained separator: {}", entry.actual_filename);
+            }
+            if !filename_is_safe(&entry.actual_filename) {
+                invalid_input!("filename is unsafe: {}", entry.actual_filename);
             }
             let data = if let Some(filename_in_zip) = entry.filename_in_zip.as_ref() {
                 if filename_in_zip.is_empty() {
@@ -155,4 +161,39 @@ pub fn unzip_and_validate_files(zip_data: &[u8]) -> Result<Vec<UploadedChange>> 
 struct UploadEntry {
     actual_filename: String,
     filename_in_zip: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+
+    use std::assert_matches;
+
+    use super::*;
+
+    #[test]
+    fn unsafe_filenames_in_upload_zip_are_rejected() -> Result<()> {
+        let upload = |name: &str| {
+            let zip = zip_files_for_upload(vec![(name.to_string(), Some(vec![0u8]))])?;
+            unzip_and_validate_files(&zip)
+        };
+        assert!(upload("foo.txt").is_ok());
+        let mut unsafe_names = vec!["", ".", "..", "../foo", "foo/bar", "/foo", "foo/"];
+        if cfg!(windows) {
+            unsafe_names.extend([
+                "C:foo.txt",
+                "C:\\foo.txt",
+                "C:/foo.txt",
+                "foo\\bar",
+                "\\foo",
+            ]);
+        }
+        for name in unsafe_names {
+            assert_matches!(
+                upload(name),
+                Err(AnkiError::InvalidInput { .. }),
+                "{name:?} was accepted"
+            );
+        }
+        Ok(())
+    }
 }
