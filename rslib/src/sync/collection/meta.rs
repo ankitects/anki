@@ -10,6 +10,7 @@ use tracing::debug;
 use tracing::info;
 
 use crate::config::SchedulerVersion;
+use crate::error::SyncErrorKind;
 use crate::prelude::*;
 use crate::sync::collection::normal::ClientSyncState;
 use crate::sync::collection::normal::SyncActionRequired;
@@ -110,6 +111,12 @@ impl HttpSyncClient {
                 self.endpoint = url;
                 self.meta(MetaRequest::request()).await?
             }
+            // Servers reject a sync version newer than they support while
+            // reading the request header, before looking at the request itself.
+            Err(HttpError {
+                code: StatusCode::BAD_REQUEST,
+                ..
+            }) => return Err(AnkiError::sync_error("", SyncErrorKind::ServerTooOld)),
             err => err?,
         };
         let remote = response.json()?;
