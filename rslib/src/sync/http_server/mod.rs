@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::MutexGuard;
 
 use anki_io::create_dir_all;
 use axum::extract::DefaultBodyLimit;
@@ -33,6 +34,7 @@ use snafu::OptionExt;
 use snafu::ResultExt;
 use snafu::Whatever;
 use tokio::net::TcpListener;
+use tracing::warn;
 use tracing::Span;
 
 use crate::error;
@@ -52,12 +54,13 @@ use crate::sync::request::MAXIMUM_SYNC_PAYLOAD_BYTES;
 use crate::sync::response::SyncResponse;
 
 pub struct SimpleServer {
-    state: Mutex<SimpleServerInner>,
+    accounts: HashMap<String, Account>,
 }
 
-pub struct SimpleServerInner {
-    /// hkey->user
-    users: HashMap<String, User>,
+struct Account {
+    name: String,
+    password_hash: String,
+    state: Mutex<User>,
 }
 
 #[derive(serde::Deserialize, Debug)]
@@ -90,10 +93,27 @@ pub fn default_ip_header() -> ClientIpSource {
     ClientIpSource::ConnectInfo
 }
 
-impl SimpleServerInner {
-    fn new_from_env(base_folder: &Path) -> error::Result<Self, Whatever> {
+// This is not what AnkiWeb does, but should suffice for this use case.
+fn derive_hkey(user_and_pass: &str) -> String {
+    hex::encode(sha1_of_data(user_and_pass.as_bytes()))
+}
+
+impl Account {
+    fn lock(&self) -> MutexGuard<'_, User> {
+        self.state.lock().unwrap_or_else(|poisoned| {
+            warn!(user = %self.name, "previous request panicked; resetting account state");
+            let mut user = poisoned.into_inner();
+            user.reset_after_panic();
+            self.state.clear_poison();
+            user
+        })
+    }
+}
+
+impl SimpleServer {
+    pub fn new(base_folder: &Path) -> error::Result<Self, Whatever> {
         let mut idx = 1;
-        let mut users: HashMap<String, User> = Default::default();
+        let mut accounts: HashMap<String, Account> = Default::default();
         loop {
             let envvar = format!("SYNC_USER{idx}");
             match std::env::var(&envvar) {
@@ -123,15 +143,17 @@ impl SimpleServerInner {
                     create_dir_all(&folder).whatever_context("creating SYNC_BASE")?;
                     let media =
                         ServerMediaManager::new(&folder).whatever_context("opening media")?;
-                    users.insert(
+                    accounts.insert(
                         hkey,
-                        User {
+                        Account {
                             name: name.into(),
                             password_hash: pwhash,
-                            col: None,
-                            sync_state: None,
-                            media,
-                            folder,
+                            state: Mutex::new(User {
+                                col: None,
+                                sync_state: None,
+                                media,
+                                folder,
+                            }),
                         },
                     );
                     idx += 1;
@@ -139,19 +161,12 @@ impl SimpleServerInner {
                 Err(_) => break,
             }
         }
-        if users.is_empty() {
+        if accounts.is_empty() {
             whatever!("No users defined; SYNC_USER1 env var should be set.");
         }
-        Ok(Self { users })
+        Ok(Self { accounts })
     }
-}
 
-// This is not what AnkiWeb does, but should suffice for this use case.
-fn derive_hkey(user_and_pass: &str) -> String {
-    hex::encode(sha1_of_data(user_and_pass.as_bytes()))
-}
-
-impl SimpleServer {
     pub(in crate::sync) async fn with_authenticated_user<F, I, O>(
         &self,
         req: SyncRequest<I>,
@@ -160,23 +175,21 @@ impl SimpleServer {
     where
         F: FnOnce(&mut User, SyncRequest<I>) -> HttpResult<O>,
     {
-        let mut state = self.state.lock().unwrap();
-        let user = state
-            .users
-            .get_mut(&req.sync_key)
+        let account = self
+            .accounts
+            .get(&req.sync_key)
             .or_forbidden("invalid hkey")?;
-        Span::current().record("uid", &user.name);
+        let mut user = account.lock();
+        Span::current().record("uid", &account.name);
         Span::current().record("client", &req.client_version);
         Span::current().record("session", &req.session_key);
-        op(user, req)
+        op(&mut user, req)
     }
 
     pub(in crate::sync) fn get_host_key(
         &self,
         request: HostKeyRequest,
     ) -> HttpResult<SyncResponse<HostKeyResponse>> {
-        let state = self.state.lock().unwrap();
-
         // This control structure might seem a bit crude,
         // its goal is to prevent a timing attack from gaining
         // information about whether a specific user exists.
@@ -185,9 +198,9 @@ impl SimpleServer {
             // name is found and Err(user) with a random user if it isn't found.
             // The user is needed to verify against a random hash,
             // before returning an Error.
-            let mut result: Result<(String, &User), &User> =
-                Err(state.users.iter().next().unwrap().1);
-            for (hkey, user) in state.users.iter() {
+            let mut result: Result<(String, &Account), &Account> =
+                Err(self.accounts.iter().next().unwrap().1);
+            for (hkey, user) in self.accounts.iter() {
                 if user.name == request.username {
                     result = Ok((hkey.to_string(), user));
                 }
@@ -225,13 +238,6 @@ impl SimpleServer {
             .unwrap();
         std::net::TcpStream::connect(format!("{}:{}", config.host, config.port)).is_ok()
     }
-    pub fn new(base_folder: &Path) -> error::Result<Self, Whatever> {
-        let inner = SimpleServerInner::new_from_env(base_folder)?;
-        Ok(SimpleServer {
-            state: Mutex::new(inner),
-        })
-    }
-
     pub async fn make_server(
         config: SyncServerConfig,
     ) -> error::Result<(SocketAddr, ServerFuture), Whatever> {

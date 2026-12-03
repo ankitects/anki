@@ -53,10 +53,7 @@ use crate::sync::response::SyncResponse;
 #[async_trait]
 impl SyncKeyAuthenticator for Arc<SimpleServer> {
     async fn authenticate_sync_key(&self, sync_key: &str) -> HttpResult<()> {
-        self.state
-            .lock()
-            .unwrap()
-            .users
+        self.accounts
             .contains_key(sync_key)
             .then_some(())
             .or_forbidden("invalid hkey")

@@ -14,8 +14,6 @@ use crate::sync::error::OrHttpErr;
 use crate::sync::http_server::media_manager::ServerMediaManager;
 
 pub(in crate::sync) struct User {
-    pub name: String,
-    pub password_hash: String,
     pub col: Option<Collection>,
     pub sync_state: Option<ServerSyncState>,
     pub media: ServerMediaManager,
@@ -90,5 +88,12 @@ impl User {
             .set_server(true)
             .build()
             .or_internal_err("open collection")
+    }
+
+    /// Discard state that a panicking request may have left half-updated.
+    pub(crate) fn reset_after_panic(&mut self) {
+        self.sync_state = None;
+        self.col = None;
+        self.media.db.rollback_if_in_transaction();
     }
 }

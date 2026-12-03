@@ -20,6 +20,13 @@ impl ServerMediaDatabase {
             db: open_or_create_db(path)?,
         })
     }
+
+    /// Roll back a transaction left open by an operation that panicked.
+    pub fn rollback_if_in_transaction(&self) {
+        if !self.db.is_autocommit() {
+            let _ = self.db.execute("rollback", []);
+        }
+    }
 }
 
 fn open_or_create_db(path: &Path) -> Result<Connection> {

@@ -276,30 +276,33 @@ impl Collection {
         chunk.revlog = revlog_ids
             .into_iter()
             .map(|id| {
-                self.storage.get_revlog_entry(id).map(|e| {
-                    let mut e = e.unwrap();
-                    e.usn = server_usn_if_client.unwrap_or(e.usn);
-                    e
+                self.storage.get_revlog_entry(id).and_then(|e| {
+                    e.or_not_found(id).map(|mut e| {
+                        e.usn = server_usn_if_client.unwrap_or(e.usn);
+                        e
+                    })
                 })
             })
             .collect::<Result<_>>()?;
         chunk.cards = card_ids
             .into_iter()
             .map(|id| {
-                self.storage.get_card(id).map(|e| {
-                    let mut e: CardEntry = e.unwrap().into();
-                    e.usn = server_usn_if_client.unwrap_or(e.usn);
-                    e
+                self.storage.get_card(id).and_then(|e| {
+                    e.or_not_found(id).map(|mut e| -> CardEntry {
+                        e.usn = server_usn_if_client.unwrap_or(e.usn);
+                        e.into()
+                    })
                 })
             })
             .collect::<Result<_>>()?;
         chunk.notes = note_ids
             .into_iter()
             .map(|id| {
-                self.storage.get_note(id).map(|e| {
-                    let mut e: NoteEntry = e.unwrap().into();
-                    e.usn = server_usn_if_client.unwrap_or(e.usn);
-                    e
+                self.storage.get_note(id).and_then(|e| {
+                    e.or_not_found(id).map(|mut e| -> NoteEntry {
+                        e.usn = server_usn_if_client.unwrap_or(e.usn);
+                        e.into()
+                    })
                 })
             })
             .collect::<Result<_>>()?;
