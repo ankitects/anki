@@ -76,22 +76,20 @@ pub enum RevlogReviewKind {
 }
 
 impl RevlogEntry {
-    pub(crate) fn interval_secs(&self) -> u32 {
-        u32::try_from(if self.interval > 0 {
-            self.interval.saturating_mul(86_400)
+    pub(crate) fn interval_secs(&self) -> u64 {
+        if self.interval > 0 {
+            self.interval as u64 * 86_400
         } else {
-            self.interval.saturating_mul(-1)
-        })
-        .unwrap()
+            self.interval.unsigned_abs() as u64
+        }
     }
 
-    pub(crate) fn last_interval_secs(&self) -> u32 {
-        u32::try_from(if self.last_interval > 0 {
-            self.last_interval.saturating_mul(86_400)
+    pub(crate) fn last_interval_secs(&self) -> u64 {
+        if self.last_interval > 0 {
+            self.last_interval as u64 * 86_400
         } else {
-            self.last_interval.saturating_mul(-1)
-        })
-        .unwrap()
+            self.last_interval.unsigned_abs() as u64
+        }
     }
 
     /// Returns true if this entry represents a reset operation.
@@ -177,5 +175,38 @@ impl Collection {
         };
         self.add_revlog_entry_undoable(entry)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interval_secs_handles_days_seconds_and_extremes() {
+        // (stored interval, expected seconds)
+        let cases: [(i32, u64); 6] = [
+            (0, 0),
+            (-600, 600),             // learning step: 10 minutes
+            (1, 86_400),             // 1 day
+            (24_856, 2_147_558_400), // just past the old u32 cap
+            (i32::MAX, 185_542_587_100_800),
+            (i32::MIN, 2_147_483_648), // old code returned i32::MAX here
+        ];
+        for (ivl, expected) in cases {
+            let entry = RevlogEntry {
+                interval: ivl,
+                last_interval: -1, // differs, so a field mixup fails
+                ..Default::default()
+            };
+            assert_eq!(entry.interval_secs(), expected, "interval {ivl}");
+
+            let entry = RevlogEntry {
+                interval: -1,
+                last_interval: ivl,
+                ..Default::default()
+            };
+            assert_eq!(entry.last_interval_secs(), expected, "last_interval {ivl}");
+        }
     }
 }
