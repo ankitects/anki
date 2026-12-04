@@ -12,12 +12,21 @@ impl Collection {
         let have_op = op.is_some();
         let skip_undo_queue = op == Some(Op::SkipUndo);
         let autocommit = self.storage.db.is_autocommit();
+        let preserve_undo = autocommit
+            && have_op
+            && !skip_undo_queue
+            && op != Some(Op::Import)
+            && !self.undoing_or_redoing()
+            && self.current_undo_op().is_none();
 
         self.storage.begin_rust_trx()?;
         self.begin_undoable_operation(op);
+        let counter = self.current_undo_op().map(|step| step.counter);
+        let mut body_succeeded = false;
 
         func(self)
             .and_then(|output| {
+                body_succeeded = true;
                 // any changes mean an mtime bump
                 if !have_op || (self.current_undo_step_has_changes() && !self.undoing_or_redoing())
                 {
@@ -44,12 +53,35 @@ impl Collection {
             })
             // roll back on error
             .or_else(|err| {
-                self.discard_undo_and_study_queues();
-                if autocommit {
-                    self.storage.rollback_trx()?;
+                // Only recover body failures while rollback can still undo the writes.
+                let preserve_undo = preserve_undo
+                    && !body_succeeded
+                    && !self.storage.db.is_autocommit()
+                    && !matches!(
+                        err,
+                        AnkiError::DbError { .. }
+                            | AnkiError::DatabaseCheckRequired
+                            | AnkiError::FileIoError { .. }
+                            | AnkiError::NetworkError { .. }
+                            | AnkiError::SyncError { .. }
+                            | AnkiError::ImportError { .. }
+                            | AnkiError::MediaCheckRequired
+                            | AnkiError::InvalidId
+                    );
+                let rollback = if autocommit {
+                    self.storage.rollback_trx()
                 } else {
-                    self.storage.rollback_rust_trx()?;
+                    self.storage.rollback_rust_trx()
+                };
+                if preserve_undo
+                    && rollback.is_ok()
+                    && counter.is_some_and(|counter| self.discard_current_undo_step(counter))
+                {
+                    self.clear_study_queues();
+                } else {
+                    self.discard_undo_and_study_queues();
                 }
+                rollback?;
                 Err(err)
             })
     }
