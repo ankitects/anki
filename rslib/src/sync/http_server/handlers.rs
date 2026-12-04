@@ -109,8 +109,13 @@ impl SyncProtocol for Arc<SimpleServer> {
     async fn chunk(&self, req: SyncRequest<EmptyInput>) -> HttpResult<SyncResponse<Chunk>> {
         self.with_authenticated_user(req, |user, req| {
             let skey = req.skey()?;
+            let legacy_revlog = req.sync_version.is_legacy_revlog();
             let _ = req.json()?;
             user.with_sync_state(skey, server_chunk)
+                .map(|mut chunk| {
+                    chunk.legacy_revlog = legacy_revlog;
+                    chunk
+                })
                 .and_then(SyncResponse::try_from_obj)
         })
         .await

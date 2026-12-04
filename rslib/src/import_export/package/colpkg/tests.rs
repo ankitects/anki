@@ -98,3 +98,24 @@ fn normalization_check_on_export() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn export_colpkg_leaves_revlog_scheduler_of_exported_collection_intact() -> Result<()> {
+    let dir = tempdir()?;
+    let col_path = dir.path().join("col.anki2");
+    let col = CollectionBuilder::new(&col_path).build()?;
+    col.storage.db.execute(
+        "insert into revlog values (1,1,-1,3,1,0,2500,0,1,'fsrs-6')",
+        [],
+    )?;
+
+    col.export_colpkg(dir.path().join("col.colpkg"), false, false)?;
+
+    let col = CollectionBuilder::new(&col_path).build()?;
+    assert_eq!(
+        col.storage
+            .db_scalar::<String>("select scheduler from revlog where id = 1")?,
+        "fsrs-6"
+    );
+    Ok(())
+}

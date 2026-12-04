@@ -6,7 +6,7 @@ pub(super) const SCHEMA_MIN_VERSION: u8 = 11;
 /// The version new files are initially created with.
 pub(super) const SCHEMA_STARTING_VERSION: u8 = 11;
 /// The maximum schema version we can open.
-pub(super) const SCHEMA_MAX_VERSION: u8 = 18;
+pub(super) const SCHEMA_MAX_VERSION: u8 = 19;
 
 use super::SchemaVersion;
 use super::SqliteStorage;
@@ -40,6 +40,10 @@ impl SqliteStorage {
             self.db
                 .execute_batch(include_str!("schema18_upgrade.sql"))?;
         }
+        if ver < 19 {
+            self.db
+                .execute_batch(include_str!("schema19_upgrade.sql"))?;
+        }
 
         // In a future schema upgrade:
         // - Change _collapsed to _expanded in DeckCommon and invert existing values, so
@@ -52,9 +56,21 @@ impl SqliteStorage {
 
     pub(super) fn downgrade_to(&self, ver: SchemaVersion) -> Result<()> {
         match ver {
-            SchemaVersion::V11 => self.downgrade_to_schema_11(),
-            SchemaVersion::V18 => Ok(()),
+            SchemaVersion::V11 => {
+                self.downgrade_to_schema_18()?;
+                self.downgrade_to_schema_11()
+            }
+            SchemaVersion::V18 => self.downgrade_to_schema_18(),
+            SchemaVersion::V19 => Ok(()),
         }
+    }
+
+    /// Drops the revlog scheduler column; its values are lost.
+    fn downgrade_to_schema_18(&self) -> Result<()> {
+        self.begin_trx()?;
+        self.db
+            .execute_batch(include_str!("schema19_downgrade.sql"))?;
+        self.commit_trx()
     }
 
     fn downgrade_to_schema_11(&self) -> Result<()> {
@@ -87,11 +103,53 @@ mod test {
 
     #[test]
     #[allow(clippy::assertions_on_constants)]
-    fn assert_18_is_latest_schema_version() {
+    fn assert_19_is_latest_schema_version() {
         assert_eq!(
-            18, SCHEMA_MAX_VERSION,
-            "must implement SqliteStorage::downgrade_to(SchemaVersion::V18)"
+            19, SCHEMA_MAX_VERSION,
+            "must implement SqliteStorage::downgrade_to(SchemaVersion::V19)"
         );
+    }
+
+    fn revlog_table_sql(db: &rusqlite::Connection) -> String {
+        db.query_row(
+            "select sql from sqlite_master where name = 'revlog'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    /// The revlog definition before schema 19; no earlier upgrade changed it.
+    fn original_revlog_table_sql() -> String {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../schema11.sql")).unwrap();
+        revlog_table_sql(&db)
+    }
+
+    #[test]
+    fn downgrade_restores_original_revlog_table_after_scheduler_upgrade() -> Result<()> {
+        let tempfile = new_tempfile()?;
+        for version in [SchemaVersion::V18, SchemaVersion::V11] {
+            // (re)opening upgrades the file to the latest schema
+            let col = CollectionBuilder::default()
+                .set_collection_path(tempfile.path())
+                .build()?;
+            col.storage.db.execute(
+                "insert into revlog values (1,1,-1,3,1,0,2500,0,1,'sm2')",
+                [],
+            )?;
+
+            col.close(Some(version))?;
+
+            let db = rusqlite::Connection::open(tempfile.path())?;
+            assert_eq!(
+                revlog_table_sql(&db),
+                original_revlog_table_sql(),
+                "{version:?}"
+            );
+            db.execute("delete from revlog", [])?;
+        }
+        Ok(())
     }
 
     #[test]

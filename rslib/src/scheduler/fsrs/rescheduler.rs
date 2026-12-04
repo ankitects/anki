@@ -544,6 +544,7 @@ mod tests {
                 ease_factor: 2500,
                 taken_millis: 1000,
                 review_kind: RevlogReviewKind::Review,
+                scheduler: String::new(),
             },
             false,
         )?;

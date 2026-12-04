@@ -49,18 +49,17 @@ impl Collection {
     }
 }
 
+/// Returns the server's collection in a schema the client can open. A copy is
+/// downgraded, so the server's own collection keeps its latest schema and data.
 pub fn server_download(
     col: &mut Option<Collection>,
     schema_version: SchemaVersion,
 ) -> HttpResult<Vec<u8>> {
-    let col_path = {
-        let mut col = col.take().or_internal_err("take col")?;
-        let path = col.col_path.clone();
-        col.transact_no_undo(|col| col.storage.increment_usn())
-            .or_internal_err("incr usn")?;
-        col.close(Some(schema_version)).or_internal_err("close")?;
-        path
-    };
-    let data = read_file(col_path).or_internal_err("read col")?;
-    Ok(data)
+    let mut col = col.take().or_internal_err("take col")?;
+    col.transact_no_undo(|col| col.storage.increment_usn())
+        .or_internal_err("incr usn")?;
+    let copy = col
+        .close_and_copy_downgraded(schema_version)
+        .or_internal_err("downgrade copy")?;
+    read_file(copy.path()).or_internal_err("read col")
 }

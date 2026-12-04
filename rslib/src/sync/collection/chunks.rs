@@ -2,8 +2,10 @@
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use itertools::Itertools;
+use serde::ser::SerializeMap;
 use serde::Deserialize;
 use serde::Serialize;
+use serde::Serializer;
 use serde_tuple::Serialize_tuple;
 use tracing::debug;
 
@@ -13,6 +15,7 @@ use crate::card::CardType;
 use crate::notes::Note;
 use crate::prelude::*;
 use crate::revlog::RevlogEntry;
+use crate::revlog::RevlogEntryV11;
 use crate::serde::deserialize_int_from_number;
 use crate::storage::card::data::card_data_string;
 use crate::storage::card::data::CardData;
@@ -31,16 +34,44 @@ pub(in crate::sync) struct ChunkableIds {
     notes: Vec<NoteId>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Default)]
+#[derive(Deserialize, Debug, Default)]
 pub struct Chunk {
     #[serde(default)]
     pub done: bool,
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    #[serde(default)]
     pub revlog: Vec<RevlogEntry>,
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    #[serde(default)]
     pub cards: Vec<CardEntry>,
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    #[serde(default)]
     pub notes: Vec<NoteEntry>,
+    /// Send revlog entries without the scheduler element, for peers using
+    /// sync version 11 or older. Set by the server per request.
+    #[serde(skip)]
+    pub(crate) legacy_revlog: bool,
+}
+
+/// Same output as a derived impl with `skip_serializing_if = "Vec::is_empty"`,
+/// except for the revlog format chosen by `legacy_revlog`.
+impl Serialize for Chunk {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("done", &self.done)?;
+        if !self.revlog.is_empty() {
+            if self.legacy_revlog {
+                let revlog: Vec<RevlogEntryV11> = self.revlog.iter().map(Into::into).collect();
+                map.serialize_entry("revlog", &revlog)?;
+            } else {
+                map.serialize_entry("revlog", &self.revlog)?;
+            }
+        }
+        if !self.cards.is_empty() {
+            map.serialize_entry("cards", &self.cards)?;
+        }
+        if !self.notes.is_empty() {
+            map.serialize_entry("notes", &self.notes)?;
+        }
+        map.end()
+    }
 }
 
 #[derive(Serialize_tuple, Deserialize, Debug)]
