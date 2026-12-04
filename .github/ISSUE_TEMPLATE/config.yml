@@ -2,7 +2,7 @@ blank_issues_enabled: false
 contact_links:
     - name: Bug Reports
       url: https://forums.ankiweb.net
-      about: This issue tracker is for developers. Please report any bugs you encounter over on the user forum, and they will be triaged there.
+      about: For bug triage or help, use the user forum. If you're contributing a reproducible bug report, use the Problem report template on GitHub.
 
     - name: Questions/Support
       url: https://forums.ankiweb.net
