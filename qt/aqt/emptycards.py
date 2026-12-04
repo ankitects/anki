@@ -70,10 +70,11 @@ class EmptyCardsDialog(QDialog):
             tr.empty_cards_delete_button(), QDialogButtonBox.ButtonRole.ActionRole
         )
         assert self._delete_button is not None
-        self._delete_button.setAutoDefault(False)
-        self._delete_button.setDefault(True)
-        if report.notes:
-            self._delete_button.setFocus()
+        self._delete_button.setAutoDefault(True)
+        close_button = self.form.buttonBox.button(QDialogButtonBox.StandardButton.Close)
+        assert close_button is not None
+        close_button.setDefault(True)
+        close_button.setFocus()
         qconnect(self._delete_button.clicked, self._on_delete)
 
     def _on_note_link_clicked(self, link: str) -> None:

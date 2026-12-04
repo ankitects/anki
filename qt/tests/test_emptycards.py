@@ -15,11 +15,12 @@ from aqt.qt import (
     QCheckBox,
     QDialog,
     QDialogButtonBox,
+    QPushButton,
     QWidget,
 )
 
 
-def test_delete_button_has_focus_and_handles_enter(
+def test_close_button_has_focus_and_enter_activates_focused_button(
     qapp: QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     form = MagicMock()
@@ -59,14 +60,25 @@ def test_delete_button_has_focus_and_handles_enter(
         dialog.show()
         qapp.processEvents()
 
-        assert dialog.focusWidget() is dialog._delete_button
-        assert dialog._delete_button.isDefault()
+        close_button = form.buttonBox.button(QDialogButtonBox.StandardButton.Close)
+        assert isinstance(close_button, QPushButton)
+        close_clicked = MagicMock()
+        close_button.clicked.connect(close_clicked)
+        assert dialog.focusWidget() is close_button
+        assert close_button.isDefault()
+        assert not dialog._delete_button.isDefault()
 
+        dialog._delete_button.setFocus()
         key_click = cast(Callable[[PyQtWidget, PyQtQt.Key], None], QTest.keyClick)
-        key_click(cast(PyQtWidget, dialog), PyQtQt.Key.Key_Return)
+        key_click(dialog._delete_button, PyQtQt.Key.Key_Return)
 
         taskman.run_in_background.assert_called_once()
         progress.start.assert_called_once()
+
+        close_button.setFocus()
+        key_click(close_button, PyQtQt.Key.Key_Return)
+        close_clicked.assert_called_once()
+        taskman.run_in_background.assert_called_once()
     finally:
         dialog.close()
         qapp.processEvents()
