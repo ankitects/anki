@@ -92,7 +92,10 @@ pub fn setup_venv(build: &mut Build) -> Result<()> {
                 (true, true) => "--package anki --group dev --no-install-package ruff",
                 (true, false) => "--package anki --group dev",
                 (false, true) => {
-                    "--all-packages --extra qt --extra audio --no-install-package ruff"
+                    "--all-packages --extra audio --no-install-package ruff \
+                     --no-install-package pyqt6 --no-install-package pyqt6-qt6 \
+                     --no-install-package pyqt6-webengine --no-install-package pyqt6-webengine-qt6 \
+                     --no-install-package pyqt6-sip"
                 }
                 (false, false) => "--all-packages --extra qt --extra audio",
             },
