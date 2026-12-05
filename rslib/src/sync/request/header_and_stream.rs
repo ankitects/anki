@@ -62,13 +62,17 @@ where
     let reader = tokio_util::io::StreamReader::new(
         data.map_err(|e| std::io::Error::new(ErrorKind::ConnectionAborted, format!("{e}"))),
     );
-    let reader = async_compression::tokio::bufread::ZstdDecoder::new(reader);
+    let mut decoder = async_compression::tokio::bufread::ZstdDecoder::new(reader);
     let mut buf: Vec<u8> = vec![];
-    reader
+    (&mut decoder)
         .take(*MAXIMUM_SYNC_PAYLOAD_BYTES_UNCOMPRESSED)
         .read_to_end(&mut buf)
         .await
         .or_bad_request("decoding zstd body")?;
+
+    tokio::io::copy(&mut decoder.into_inner(), &mut tokio::io::sink())
+        .await
+        .or_bad_request("consuming rest of body")?;
     Ok(buf)
 }
 
