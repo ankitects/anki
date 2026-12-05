@@ -341,7 +341,7 @@ class Table:
         self._view.setSortingEnabled(True)
         self._view.setModel(self._model)
         # On every paint, QHeaderView checks if each column is fully selected
-        # by calling flags() for every row, which signficantly slows down selections,
+        # by calling flags() for every row, which significantly slows down selections,
         # so we set an empty model to prevent that.
         self._horizontal_header().setSelectionModel(
             QItemSelectionModel(self._model, self._view)
