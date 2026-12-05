@@ -424,12 +424,13 @@ require("anki/ui").loaded.then(() => require("anki/NoteEditor").instances[0].too
         self.widget.show()
 
         def oncallback(arg: Any) -> None:
+            # a new note in the Add screen has no nid yet, but still needs focus
+            if focus_to is not None:
+                self.web.setFocus()
             if not self.nid:
                 return
             # we currently do this synchronously to ensure we load before the
             # sidebar on browser startup
-            if focus_to is not None:
-                self.web.setFocus()
             gui_hooks.editor_did_load_note(self)
 
         load_args = dict(
