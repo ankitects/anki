@@ -128,7 +128,7 @@ fn render_delegating_backend_method(method: &Method, method_qualifier: &str, buf
     .unwrap();
 }
 
-// Matches all service types and delegates to the revelant self.run_foo_method()
+// Matches all service types and delegates to the relevant self.run_foo_method()
 fn render_top_level_run_method<'a>(
     // (index, name)
     services: impl Iterator<Item = (usize, &'a str)>,
