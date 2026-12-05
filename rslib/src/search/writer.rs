@@ -140,7 +140,7 @@ fn quote(txt: &str) -> String {
 /// whitespace and brackets.
 fn needs_quotation(txt: &str) -> bool {
     static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new("(?i)^and$|^or$|^-.| |\u{3000}|\\(|\\)").unwrap());
+        LazyLock::new(|| Regex::new(r"(?i)^and$|^or$|^-.|[\s()]").unwrap());
     RE.is_match(txt)
 }
 
@@ -315,6 +315,30 @@ mod test {
             normalize_search(r"front:re\:foo").unwrap()
         );
         assert_eq!("nc:foo", normalize_search(r#""nc:foo""#).unwrap());
+    }
+
+    #[test]
+    fn normalize_search_collapses_unquoted_whitespace_and_keeps_quoted() {
+        assert_eq!(
+            "foo bar baz",
+            normalize_search("foo\u{a0}bar\u{3000}\nbaz").unwrap()
+        );
+        assert_eq!("\"a\u{a0}b\"", normalize_search("\"a\u{a0}b\"").unwrap());
+    }
+
+    #[test]
+    fn deck_search_preserves_names_containing_unicode_whitespace() -> Result<()> {
+        for name in ["a\u{3000}b", "a\u{a0}b", "a\tb", "a\u{3000}b::c\u{a0}d"] {
+            let search = deck_search(name);
+            assert_eq!(search, format!("\"deck:{name}\""), "{name:?}");
+            assert_eq!(
+                parse(&search)?,
+                vec![Node::Search(SearchNode::Deck(name.into()))],
+                "{name:?}"
+            );
+        }
+
+        Ok(())
     }
 
     #[test]
