@@ -30,6 +30,13 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
         execCommand(key);
     }
 
+    async function actionAndUpdateState(event: Event): Promise<void> {
+        await action();
+        for (const modeKey of modeVariantKeys) {
+            updateStateByKey(modeKey, event);
+        }
+    }
+
     $: disabled = !$focusedInput || !editingInputIsRichText($focusedInput);
 </script>
 
@@ -47,10 +54,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
             tooltip={theTooltip}
             {active}
             {disabled}
-            on:click={(event) => {
-                action();
-                modeVariantKeys.map((key) => updateStateByKey(key, event));
-            }}
+            on:click={actionAndUpdateState}
         >
             <slot />
         </IconButton>
@@ -58,10 +62,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
         {#if shortcut}
             <Shortcut
                 keyCombination={shortcut}
-                on:action={(event) => {
-                    action();
-                    modeVariantKeys.map((key) => updateStateByKey(key, event));
-                }}
+                on:action={actionAndUpdateState}
             />
         {/if}
     </WithState>
