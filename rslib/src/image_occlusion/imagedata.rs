@@ -156,7 +156,8 @@ impl Collection {
 
     fn extract_img_src(&mut self, html: &str) -> Option<String> {
         let re = Regex::new(r#"<img\s+[^>]*src\s*=\s*"([^"]+)"#).unwrap();
-        re.captures(html).map(|cap| cap[1].to_owned())
+        re.captures(html)
+            .map(|cap| crate::text::decode_entities(&cap[1]).into_owned())
     }
 
     fn is_image_file(&mut self, path: &PathBuf) -> Result<bool> {
@@ -212,4 +213,22 @@ fn get_field_index(nt: &Notetype, field: ImageOcclusionField) -> Result<u32> {
         .find(|(_idx, f)| f.config.tag == Some(field as u32))
         .map(|(idx, _)| idx as u32)
         .ok_or(AnkiError::DatabaseCheckRequired)
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn extract_img_src_decodes_entities() {
+        let mut col = Collection::new();
+        assert_eq!(
+            col.extract_img_src(r#"<img src="a&amp;b.png">"#).as_deref(),
+            Some("a&b.png")
+        );
+        assert_eq!(
+            col.extract_img_src(r#"<img src="a&b.png">"#).as_deref(),
+            Some("a&b.png")
+        );
+    }
 }
