@@ -6,7 +6,6 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 import aqt
-import aqt.customstudy
 import aqt.forms
 from anki.lang import with_collapsed_whitespace
 from anki.scheduler.base import CustomStudyDefaults
