@@ -8,7 +8,6 @@ import {
 import * as tr from "@generated/ftl";
 import { timeSpan } from "@tslib/time";
 import { axisBottom, axisLeft, line, max, min, pointer, scaleLinear, scaleTime, select } from "d3";
-import "d3-transition";
 import { type GraphBounds, setDataAvailable } from "../graphs/graph-helpers";
 import { hideTooltip, showTooltip } from "../graphs/tooltip-utils.svelte";
 
