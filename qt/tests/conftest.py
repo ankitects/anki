@@ -12,3 +12,10 @@ def qapp():
     from aqt.qt import QApplication
 
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def mw(mocker):
+    mw = mocker.patch("aqt.mw")
+    mw.pm.profile = {}
+    return mw
