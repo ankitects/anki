@@ -19,6 +19,9 @@ export interface SurroundFormat<T = never> {
     /**
      * Apply according to this formatter.
      *
+     * @remarks
+     * Must not move or remove nodes outside of `node.range`.
+     *
      * @returns Whether formatter added a new element around the range.
      */
     formatter?: (node: FormattingNode<T>) => boolean;
