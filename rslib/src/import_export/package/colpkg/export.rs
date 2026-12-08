@@ -29,6 +29,7 @@ use super::super::MediaEntry;
 use super::super::Meta;
 use super::super::Version;
 use crate::collection::CollectionBuilder;
+use crate::error::ZipResultExt;
 use crate::import_export::package::media::new_media_entry;
 use crate::import_export::package::media::MediaCopier;
 use crate::import_export::package::media::MediaIter;
@@ -136,15 +137,14 @@ pub(crate) fn export_collection(
     let mut zip = ZipWriter::new(out_file);
 
     zip.start_file("meta", file_options_stored())
-        .map_err(|err| AnkiError::from_zip_export_error(out_path, err))?;
+        .or_export_error(out_path)?;
     let mut meta_bytes = vec![];
     meta.encode(&mut meta_bytes)?;
     zip.write_all(&meta_bytes)?;
     write_collection(&meta, &mut zip, col, col_size, out_path)?;
     write_dummy_collection(&mut zip, tr, out_path)?;
     write_media(&meta, &mut zip, media, progress, out_path)?;
-    zip.finish()
-        .map_err(|err| AnkiError::from_zip_export_error(out_path, err))?;
+    zip.finish().or_export_error(out_path)?;
 
     Ok(())
 }
@@ -166,11 +166,11 @@ fn write_collection(
 ) -> Result<()> {
     if meta.zstd_compressed() {
         zip.start_file(meta.collection_filename(), file_options_stored())
-            .map_err(|err| AnkiError::from_zip_export_error(path, err))?;
+            .or_export_error(path)?;
         zstd_copy(col, zip, size)?;
     } else {
         zip.start_file(meta.collection_filename(), file_options_default())
-            .map_err(|err| AnkiError::from_zip_export_error(path, err))?;
+            .or_export_error(path)?;
         io::copy(col, zip)?;
     }
     Ok(())
@@ -182,7 +182,7 @@ fn write_dummy_collection(zip: &mut ZipWriter<File>, tr: &I18n, path: &Path) -> 
         Version::Legacy1.collection_filename(),
         file_options_stored(),
     )
-    .map_err(|err| AnkiError::from_zip_export_error(path, err))?;
+    .or_export_error(path)?;
     io::copy(&mut tempfile, zip)?;
 
     Ok(())
@@ -242,7 +242,7 @@ fn write_media_map(
     path: &Path,
 ) -> Result<()> {
     zip.start_file("media", file_options_stored())
-        .map_err(|err| AnkiError::from_zip_export_error(path, err))?;
+        .or_export_error(path)?;
     let encoded_bytes = if meta.media_list_is_hashmap() {
         let map: HashMap<String, &str> = media_entries
             .iter()
@@ -283,7 +283,7 @@ fn write_media_files(
         let mut entry = res?;
 
         zip.start_file(index.to_string(), file_options_stored())
-            .map_err(|err| AnkiError::from_zip_export_error(path, err))?;
+            .or_export_error(path)?;
 
         let (size, sha1) = copier.copy(&mut entry.data, zip)?;
         media_entries.push(new_media_entry(entry.nfc_filename, size, sha1));

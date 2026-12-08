@@ -9,6 +9,7 @@ mod not_found;
 mod search;
 #[cfg(windows)]
 pub mod windows;
+mod zip_error;
 
 use anki_i18n::I18n;
 use anki_io::FileIoError;
@@ -29,6 +30,7 @@ pub use self::invalid_input::InvalidInputError;
 pub use self::invalid_input::OrInvalid;
 pub use self::not_found::NotFoundError;
 pub use self::not_found::OrNotFound;
+pub use self::zip_error::ZipResultExt;
 use crate::import_export::ImportError;
 use crate::links::HelpPage;
 
@@ -304,37 +306,6 @@ impl From<std::io::Error> for AnkiError {
             path: std::path::PathBuf::new(),
             op: FileOp::Unknown,
             source,
-        }
-        .into()
-    }
-}
-
-// Helpers for explicitly mapping zip errors at the call site, so that callers
-// pick the AnkiError kind matching their context. A blanket From conversion is
-// avoided, as it previously assumed every zip error was a sync failure, which
-// was wrong for import/export.
-impl AnkiError {
-    /// For a zip failure while reading/writing sync media.
-    pub(crate) fn from_zip_sync_error(err: zip::result::ZipError) -> Self {
-        AnkiError::sync_error(err.to_string(), SyncErrorKind::Other)
-    }
-
-    /// For a zip failure while reading an import package; it is corrupt.
-    pub(crate) fn from_zip_import_error(_: zip::result::ZipError) -> Self {
-        AnkiError::ImportError {
-            source: ImportError::Corrupt,
-        }
-    }
-
-    /// For a zip failure while writing the export package at `path`.
-    pub(crate) fn from_zip_export_error(
-        path: impl AsRef<std::path::Path>,
-        err: zip::result::ZipError,
-    ) -> Self {
-        FileIoError {
-            path: path.as_ref().to_path_buf(),
-            op: FileOp::Write,
-            source: std::io::Error::other(err),
         }
         .into()
     }

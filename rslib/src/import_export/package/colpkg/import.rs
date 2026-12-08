@@ -19,6 +19,7 @@ use zstd::stream::copy_decode;
 
 use super::super::meta::MetaExt;
 use crate::collection::CollectionBuilder;
+use crate::error::ZipResultExt;
 use crate::import_export::package::media::extract_media_entries;
 use crate::import_export::package::media::SafeMediaEntry;
 use crate::import_export::package::Meta;
@@ -39,7 +40,7 @@ pub fn import_colpkg(
     let mut tempfile = new_tempfile_in_parent_of(&col_path)?;
 
     let backup_file = open_file(colpkg_path)?;
-    let mut archive = ZipArchive::new(backup_file).map_err(AnkiError::from_zip_import_error)?;
+    let mut archive = ZipArchive::new(backup_file).or_import_error()?;
     let meta = Meta::from_archive(&mut archive)?;
 
     copy_collection(&mut archive, &mut tempfile, &meta)?;
@@ -126,12 +127,7 @@ fn maybe_restore_media_file(
 
 fn restore_media_file(meta: &Meta, zip_file: &mut ZipFile<File>, path: &Path) -> Result<()> {
     let mut tempfile = new_tempfile_in_parent_of(path)?;
-    let filename = PathBuf::from(
-        zip_file
-            .name()
-            .map_err(AnkiError::from_zip_import_error)?
-            .as_ref(),
-    );
+    let filename = PathBuf::from(zip_file.name().or_import_error()?.as_ref());
     meta.copy(zip_file, &mut tempfile)
         .with_context(|_| FileIoSnafu {
             path: tempfile.path(),
@@ -148,7 +144,7 @@ fn copy_collection(
 ) -> Result<()> {
     let mut file = archive
         .by_name(meta.collection_filename())
-        .map_err(AnkiError::from_zip_import_error)?;
+        .or_import_error()?;
     if !meta.zstd_compressed() {
         io::copy(&mut file, writer)?;
     } else {
