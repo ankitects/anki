@@ -8,7 +8,7 @@ use crate::error::SyncErrorKind;
 use crate::import_export::ImportError;
 use crate::prelude::*;
 
-pub trait ZipResultExt<T> {
+pub(crate) trait ZipResultExt<T> {
     fn or_sync_error(self) -> Result<T>;
     fn or_import_error(self) -> Result<T>;
     fn or_export_error(self, path: impl AsRef<std::path::Path>) -> Result<T>;

@@ -30,7 +30,7 @@ pub use self::invalid_input::InvalidInputError;
 pub use self::invalid_input::OrInvalid;
 pub use self::not_found::NotFoundError;
 pub use self::not_found::OrNotFound;
-pub use self::zip_error::ZipResultExt;
+pub(crate) use self::zip_error::ZipResultExt;
 use crate::import_export::ImportError;
 use crate::links::HelpPage;
 
