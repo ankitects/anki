@@ -30,7 +30,7 @@ impl<T> ZipResultExt<T> for zip::result::ZipResult<T> {
             FileIoError {
                 path: path.as_ref().to_path_buf(),
                 op: FileOp::Write,
-                source: std::io::Error::other(err),
+                source: std::io::Error::from(err),
             }
             .into()
         })
