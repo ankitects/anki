@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 import {
@@ -173,7 +173,7 @@ export function calculateMaxDays(filteredRevlog: RevlogEntry[], timeRange: TimeR
         / 86400;
     const totalDaysSinceLastReview = (today.getTime() / 1000 - Number(filteredRevlog[0].time))
         / 86400;
-    const lastScheduledDays = filteredRevlog[0].interval / 86400;
+    const lastScheduledDays = Number(filteredRevlog[0].interval) / 86400;
     const previewDays = Math.max(lastScheduledDays * 1.5 - totalDaysSinceLastReview, lastScheduledDays * 0.5);
     return Math.min(daysSinceFirstLearn + previewDays, MAX_DAYS[timeRange]);
 }
