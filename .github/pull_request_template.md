@@ -1,61 +1,29 @@
-<!--
-Title (for the Pull Request title field at the top):
-Use a short prefix so the change type is obvious. You do not need to repeat it in the body below.
 
-Examples:
-- fix: — bugfix
-- feat: — feature
-- refactor: — internal change without user-facing feature
-- docs: — documentation only
-- chore: — tooling, CI, deps, build housekeeping
-- test: — tests only
--->
+## Việc đã làm
 
-## Linked issue (required)
+(mô tả 1–2 câu; nếu có Issue thì ghi: Closes #số)
 
-<!-- Fixes #123 / Closes #123 -->
+## Giải thích code
 
-## Summary / motivation (required)
+- File sửa: (đường dẫn)
+- Sửa gì và vì sao: (1–3 gạch đầu dòng)
 
-<!-- What this PR does and why. For larger changes, add enough context for reviewers. -->
+## Cách test
 
-## Steps to reproduce (required, use N/A if not applicable)
+1. (bước 1)
+2. (bước 2)
+   Kết quả mong đợi: (mô tả)
 
-<!-- Steps to reproduce: how to trigger the bug in the broken state (the "before").
- - Mainly for bugfixes;
-    - For bugs: numbered steps before the fix. For non-bugs: write N/A.
- - use N/A for features, refactors, docs, chore, etc.
--->
+## Ảnh chụp
 
-1.
-2.
-3.
+(Sáng và Tối nếu là giao diện)
 
-## How to test (required)
+## Đã tự kiểm tra
 
-<!--- How to test: how you verified the change (checks, unit tests, manual steps, edge cases — the "after" or general validation). --->
-
-### Checklist (minimum)
-
-- [ ] I ran `./ninja check` or an equivalent relevant check locally.
-- [ ] I added or updated tests when the change is non-trivial or behavior changed.
-
-### Details
-
-<!-- Commands, manual steps, edge cases, and what you observed -->
-
-## Before / after behavior (optional)
-
-<!-- For bugfixes: behavior before vs after. For other types: N/A or a short note. -->
-
-## Risk / compatibility / migration (optional)
-
-<!-- Breaking changes, rollout notes, or N/A for small / low-risk PRs -->
-
-## UI evidence (required for visual changes; otherwise N/A)
-
-<!-- Screenshot or short video -->
-
-## Scope
-
-- [ ] This PR is focused on one change (no unrelated edits).
+- [ ] Nhánh đích (base) là develop, không phải main
+- [ ] Làm trên nhánh feat/tvX-... hoặc fix/tvX-..., không làm trực tiếp trên develop hay main
+- [ ] Anki chạy được bằng .\run anki, không lỗi đỏ
+- [ ] Đã làm đủ mục "Cách test" ở trên
+- [ ] git diff --name-only origin/develop...HEAD chỉ có file của mình
+- [ ] Không có out/, __pycache__
+- [ ] Đã gán người test chéo và TV1 làm Reviewers
