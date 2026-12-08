@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use std::mem;
@@ -8,6 +8,7 @@ use regex::Regex;
 
 use crate::notetype::NotetypeId as NotetypeIdType;
 use crate::prelude::*;
+use crate::search::parser::numeric_field_comparison;
 use crate::search::parser::parse;
 use crate::search::parser::FieldSearchMode;
 use crate::search::parser::Node;
@@ -67,8 +68,22 @@ fn write_node(node: &Node) -> String {
 fn write_search_node(node: &SearchNode) -> String {
     use SearchNode::*;
     match node {
-        UnqualifiedText(s) => maybe_quote(&s.replace(':', "\\:")),
+        UnqualifiedText(s) => {
+            let mut text = s.replace(':', "\\:");
+            if numeric_field_comparison(&text).is_some() {
+                text = escape_comparators(&text);
+            }
+            maybe_quote(&text)
+        }
         SingleField { field, text, mode } => write_single_field(field, text, *mode),
+        NumericField {
+            field,
+            operator,
+            value,
+        } => maybe_quote(&format!(
+            "{}{operator}{value}",
+            escape_comparators(&field.replace(':', "\\:"))
+        )),
         AddedInDays(u) => format!("added:{u}"),
         EditedInDays(u) => format!("edited:{u}"),
         IntroducedInDays(u) => format!("introduced:{u}"),
@@ -99,6 +114,12 @@ fn write_search_node(node: &SearchNode) -> String {
     }
 }
 
+fn escape_comparators(text: &str) -> String {
+    text.replace('<', r"\<")
+        .replace('>', r"\>")
+        .replace('=', r"\=")
+}
+
 /// Escape double quotes and wrap in double quotes if necessary.
 fn maybe_quote(txt: &str) -> String {
     if needs_quotation(txt) {
@@ -112,7 +133,7 @@ fn maybe_quote(txt: &str) -> String {
 /// whitespace and brackets.
 fn needs_quotation(txt: &str) -> bool {
     static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new("(?i)^and$|^or$|^-.| |\u{3000}|\\(|\\)").unwrap());
+        LazyLock::new(|| Regex::new(r"(?i)^and$|^or$|^-.|[\s()]").unwrap());
     RE.is_match(txt)
 }
 
@@ -235,6 +256,42 @@ mod test {
         assert_eq!(r#""aNd" "oR""#, normalize_search(r#""aNd" "oR""#).unwrap());
         // normalize numbers
         assert_eq!("prop:ease>1", normalize_search("prop:ease>1.0").unwrap());
+        assert_eq!(
+            "Frequency>500",
+            normalize_search("Frequency>500.0").unwrap()
+        );
+        assert_eq!(
+            "Frequency=500",
+            normalize_search("Frequency=500.0").unwrap()
+        );
+        assert_eq!(r"foo\:bar>5", normalize_search(r"foo\:bar>5").unwrap());
+        for input in [r"x\<5", "<b>", "a=b", "<=5", r"x\<a<5", r"x\\\<5"] {
+            assert_eq!(input, normalize_search(input).unwrap(), "{input}");
+        }
+    }
+
+    #[test]
+    fn normalize_search_collapses_unquoted_whitespace_and_keeps_quoted() {
+        assert_eq!(
+            "foo bar baz",
+            normalize_search("foo\u{a0}bar\u{3000}\nbaz").unwrap()
+        );
+        assert_eq!("\"a\u{a0}b\"", normalize_search("\"a\u{a0}b\"").unwrap());
+    }
+
+    #[test]
+    fn deck_search_preserves_names_containing_unicode_whitespace() -> Result<()> {
+        for name in ["a\u{3000}b", "a\u{a0}b", "a\tb", "a\u{3000}b::c\u{a0}d"] {
+            let search = deck_search(name);
+            assert_eq!(search, format!("\"deck:{name}\""), "{name:?}");
+            assert_eq!(
+                parse(&search)?,
+                vec![Node::Search(SearchNode::Deck(name.into()))],
+                "{name:?}"
+            );
+        }
+
+        Ok(())
     }
 
     #[test]

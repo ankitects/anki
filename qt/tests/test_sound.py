@@ -1,4 +1,4 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 import shutil
@@ -14,6 +14,7 @@ import aqt
 from anki.sound import SoundOrVideoTag
 from anki.utils import is_lin, is_mac, is_win
 from aqt.sound import MpvManager, _packagedCmd, is_audio_file
+from aqt.taskman import TaskManager
 
 
 def test_is_audio_file_recognizes_common_formats():
@@ -110,19 +111,20 @@ def test_mpv_can_play_generated_wav(generated_wav: Path):
     assert result.returncode == 0, result.stderr.decode()
 
 
+@pytest.fixture
+def taskman() -> TaskManager:
+    mock = MagicMock(spec=TaskManager)
+    mock.run_on_main = lambda cb: cb()
+    return mock
+
+
 @pytest.mark.skipif(is_lin, reason="mpv is not bundled for Linux")
 def test_mpvmanager_can_play_generated_wav(
-    monkeypatch, tmp_path: Path, generated_wav: Path
-) -> None:
+    monkeypatch, tmp_path: Path, generated_wav: Path, taskman: TaskManager
+):
     monkeypatch.setattr(
         MpvManager, "default_argv", MpvManager.default_argv + ["--ao=null", "--vo=null"]
     )
-    mock_mw = MagicMock()
-    mock_mw.taskman.run_in_background.side_effect = (
-        lambda task, on_done=None, **kwargs: task()
-    )
-    mock_mw.taskman.run_on_main.side_effect = lambda callback: callback()
-    monkeypatch.setattr(aqt, "mw", mock_mw)
     loaded = Event()
     completed = Event()
 
@@ -130,7 +132,7 @@ def test_mpvmanager_can_play_generated_wav(
         if loaded.is_set():
             completed.set()
 
-    manager = MpvManager(str(tmp_path), str(tmp_path))
+    manager = MpvManager(str(tmp_path), str(tmp_path), taskman)
     try:
         manager.register_callback("file-loaded", loaded.set)
         manager.play(SoundOrVideoTag(filename=generated_wav.name), on_done)
@@ -139,5 +141,26 @@ def test_mpvmanager_can_play_generated_wav(
             "mpv did not finish playing the generated WAV"
         )
     finally:
-        manager.shutdown()
+        manager.close()
     assert not manager.is_running()
+
+
+@pytest.mark.skipif(is_lin, reason="mpv is not bundled for Linux")
+def test_mpvmanager_play_restarts_mpv_when_process_has_died(
+    monkeypatch, tmp_path: Path, generated_wav: Path, taskman: TaskManager
+):
+    monkeypatch.setattr(
+        MpvManager, "default_argv", MpvManager.default_argv + ["--ao=null", "--vo=null"]
+    )
+    manager = MpvManager(tmp_path, tmp_path, taskman)
+    tag = SoundOrVideoTag(filename=str(generated_wav.name))
+    try:
+        manager.play(tag, lambda: None)
+        manager._proc.kill()
+        manager._proc.wait()
+
+        manager.play(tag, lambda: None)
+
+        assert manager.is_running()
+    finally:
+        manager.close()
