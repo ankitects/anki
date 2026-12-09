@@ -12,6 +12,7 @@ use unicode_normalization::is_nfc;
 use zip::write::FileOptions;
 use zip::ZipWriter;
 
+use crate::error::ZipResultExt;
 use crate::media::files::sha1_of_data;
 use crate::prelude::*;
 use crate::sync::media::MAX_INDIVIDUAL_MEDIA_FILE_SIZE;
@@ -36,15 +37,15 @@ pub fn zip_files_for_download(files: Vec<(String, Vec<u8>)>) -> Result<Vec<u8>> 
         assert!(!data.is_empty());
         let idx_str = idx.to_string();
         entries.insert(idx_str.clone(), filename);
-        zip.start_file(idx_str, options)?;
+        zip.start_file(idx_str, options).or_sync_error()?;
         zip.write_all(&data)?;
     }
 
     let meta = serde_json::to_vec(&entries)?;
-    zip.start_file("_meta", options)?;
+    zip.start_file("_meta", options).or_sync_error()?;
     zip.write_all(&meta)?;
 
-    Ok(zip.finish()?.into_inner())
+    Ok(zip.finish().or_sync_error()?.into_inner())
 }
 
 pub fn zip_files_for_upload(entries_: Vec<(String, Option<Vec<u8>>)>) -> Result<Vec<u8>> {
@@ -63,7 +64,7 @@ pub fn zip_files_for_upload(entries_: Vec<(String, Option<Vec<u8>>)>) -> Result<
             }
             Some(data) => {
                 let idx_str = idx.to_string();
-                zip.start_file(&idx_str, options)?;
+                zip.start_file(&idx_str, options).or_sync_error()?;
                 zip.write_all(&data)?;
                 entries.push(UploadEntry {
                     actual_filename: filename,
@@ -74,10 +75,10 @@ pub fn zip_files_for_upload(entries_: Vec<(String, Option<Vec<u8>>)>) -> Result<
     }
 
     let meta = serde_json::to_vec(&entries)?;
-    zip.start_file("_meta", options)?;
+    zip.start_file("_meta", options).or_sync_error()?;
     zip.write_all(&meta)?;
 
-    Ok(zip.finish()?.into_inner())
+    Ok(zip.finish().or_sync_error()?.into_inner())
 }
 
 pub struct UploadedChange {
@@ -94,10 +95,10 @@ pub enum UploadedChangeKind {
 }
 
 pub fn unzip_and_validate_files(zip_data: &[u8]) -> Result<Vec<UploadedChange>> {
-    let mut zip = zip::ZipArchive::new(io::Cursor::new(zip_data))?;
+    let mut zip = zip::ZipArchive::new(io::Cursor::new(zip_data)).or_sync_error()?;
 
     // meta map first, limited to a reasonable size
-    let meta_file = zip.by_name("_meta")?;
+    let meta_file = zip.by_name("_meta").or_sync_error()?;
     let entries: Vec<UploadEntry> = serde_json::from_reader(meta_file.take(50 * 1024))?;
     if entries.len() > 25 {
         invalid_input!("too many files in zip");
@@ -121,7 +122,7 @@ pub fn unzip_and_validate_files(zip_data: &[u8]) -> Result<Vec<UploadedChange>> 
                     // older clients/AnkiDroid use an empty string instead of null
                     UploadedChangeKind::Delete
                 } else {
-                    let file = zip.by_name(filename_in_zip)?;
+                    let file = zip.by_name(filename_in_zip).or_sync_error()?;
                     if file.size() > MAX_INDIVIDUAL_MEDIA_FILE_SIZE as u64 {
                         invalid_input!("file too large");
                     }
