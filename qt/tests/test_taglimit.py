@@ -22,14 +22,20 @@ def test_active_and_inactive_lists_are_populated(qapp) -> None:
         )
         for i in range(10)
     ]
+    neither = [
+        CustomStudyDefaultsResponse.Tag(
+            name=f"neither_{i}", include=False, exclude=False
+        )
+        for i in range(20)
+    ]
     parent_widget = QWidget()
-    taglimit = TagLimit(parent_widget, included + excluded, lambda _: None)
+    taglimit = TagLimit(parent_widget, included + excluded + neither, lambda _: None)
 
-    assert tag_labels(included + excluded) == [
+    assert tag_labels(included + excluded + neither) == [
         taglimit.form.activeList.item(i).text()
         for i in range(taglimit.form.activeList.count())
     ]
-    assert tag_labels(included + excluded) == [
+    assert tag_labels(included + excluded + neither) == [
         taglimit.form.inactiveList.item(i).text()
         for i in range(taglimit.form.inactiveList.count())
     ]
