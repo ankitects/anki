@@ -26,7 +26,7 @@ _SUPPORT_PYTHON_TAG = "3.13"
 
 _MAC_SUPPORT_HASHES = {
     "support_package_hash": "sha256:46b5089960774ade0d027a6be2c6357af2fd3fc9946ffbe66bf68bb252c7fb38",
-    "stub_binary_hash": "sha256:769412130255d30d651f5a24aae5d03f4581820b66619b361bc4e950f41b26e4",
+    "stub_binary_hash": "sha256:effca5792599bd425e4c238acc2f8eb5a05b8e6dd241a3f799fa3fba435e699d",
 }
 
 # Hashes of the support packages/stub binaries pinned by support_revision and
