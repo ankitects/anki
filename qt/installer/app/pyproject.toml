@@ -69,11 +69,11 @@ entitlement."com.apple.security.cs.allow-jit" = true
 entitlement."com.apple.security.cs.disable-executable-page-protection" = true
 entitlement."com.apple.security.cs.allow-dyld-environment-variables" = true
 entitlement."com.apple.security.device.audio-input" = true
-support_revision = "18"
-stub_binary_revision = "17"
+support_revision = "19"
+stub_binary_revision = "18"
 
 [tool.briefcase.app.anki.linux]
-support_revision = "3.13.18+20261026"
+support_revision = "3.13.18+20261110"
 
 [tool.briefcase.app.anki.linux.flatpak]
 supported = false
