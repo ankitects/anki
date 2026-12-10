@@ -5,18 +5,10 @@
 @typescript-eslint/no-explicit-any: "off",
  */
 
-import "./mathjax-config";
-import "mathjax/es5/startup";
-import "mathjax/es5/core";
-import "mathjax/es5/input/tex-full";
-import "mathjax/es5/output/svg";
+import "mathjax/es5/tex-svg-full";
 
 import mathIcon from "@mdi/svg/svg/math-integral-box.svg?src";
 import { trustedHTML } from "@tslib/trusted-types";
-
-// The individual es5 components don't register themselves with the loader
-// (the combined builds like tex-svg-full do), so mark them as loaded.
-globalThis.MathJax.loader.preLoad("core", "input/tex-full", "output/svg");
 
 const parser = new DOMParser();
 
@@ -51,6 +43,11 @@ export function convertMathjax(
     if (input.trim().length === 0) {
         return getEmptyIcon(style);
     }
+
+    // We only keep the SVG, so skip the hidden MathML copy for screen readers:
+    // building it parses a raw string (a Trusted Types sink). Set on the document
+    // rather than in config, as the bundled menu's settings override config.
+    globalThis.MathJax.startup.document.options.enableAssistiveMml = false;
 
     let output: Element;
     try {
