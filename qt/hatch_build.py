@@ -49,12 +49,8 @@ class CustomBuildHook(BuildHookInterface):
             if version_file.exists():
                 actual_version = version_file.read_text().strip()
 
-        # Only add exact version for real releases, not editable installs
         if actual_version != "editable":
             dependencies.append(f"anki=={actual_version}")
-        else:
-            # For editable installs, just add anki without version constraint
-            dependencies.append("anki")
 
     def _add_aqt_files(self, force_include: Dict[str, str], aqt_root: Path) -> None:
         """Add _aqt files to the build."""
