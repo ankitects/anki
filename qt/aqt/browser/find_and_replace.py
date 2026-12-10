@@ -53,6 +53,7 @@ class FindAndReplaceDialog(QDialog):
         """
         super().__init__(parent)
         self.mw = mw
+        mw.garbage_collect_on_dialog_finish(self)
         self.note_ids = note_ids
         self.field_names: list[str] = []
         self._field = field

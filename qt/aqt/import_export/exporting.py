@@ -46,6 +46,7 @@ class ExportDialog(QDialog):
     ):
         QDialog.__init__(self, parent or mw, Qt.WindowType.Window)
         self.mw = mw
+        mw.garbage_collect_on_dialog_finish(self)
         self.col = mw.col.weakref()
         self.frm = aqt.forms.exporting.Ui_ExportDialog()
         self.frm.setupUi(self)
