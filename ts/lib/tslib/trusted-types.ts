@@ -79,7 +79,7 @@ const userContentPolicy = trustedTypes!.createPolicy("anki-user-content", {
         throw TypeError("createScript() is not supported for the anki-user-content policy");
     },
     createScriptURL(_input: string) {
-        throw TypeError("createScript() is not supported for the anki-user-content policy");
+        throw TypeError("createScriptURL() is not supported for the anki-user-content policy");
     },
 });
 
