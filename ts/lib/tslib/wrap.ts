@@ -44,7 +44,7 @@ export function wrapInternal(
 
     if (plainText) {
         const new_ = wrappedExceptForWhitespace(span.innerText, front, back);
-        document.execCommand("inserttext", false, untrustedNoteHTML(new_) as unknown as string);
+        document.execCommand("inserttext", false, new_);
     } else {
         const new_ = wrappedExceptForWhitespace(span.innerHTML, front, back);
         document.execCommand("inserthtml", false, untrustedNoteHTML(new_) as unknown as string);
