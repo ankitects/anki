@@ -3,10 +3,10 @@
 
 # Contributing Code
 
-<!-- <<<cog
+<!-- <<<<cog
 from cogdocs import get_file_contents
 cog.out(get_file_contents("contributing"))
->>> -->
+>>>> -->
 
 For info on contributing things other than code, such as translations, decks
 and add-ons, please see [the contribution guide](https://anki.mintlify.app/manual/contrib).
@@ -132,6 +132,11 @@ include the properties `replaces="name_of_old_hook"` and
 has a legacy hook, you must not add the legacy hook to the definition of the
 new hook.
 
+## Documentation
+
+We use Mintlify for `docs-site/`. For editing, preview, validation, and deployment,
+see [docs-site/README.md](https://github.com/ankitects/anki/blob/main/docs-site/README.md).
+
 ## Translations
 
 For information on adding new translatable strings to Anki, please see
@@ -200,4 +205,4 @@ further discussion.
 
 Please add yourself to the [CONTRIBUTORS](https://github.com/ankitects/anki/blob/main/CONTRIBUTORS) file in your first pull request.
 
-<!-- <<<end>>> -->
+<!-- <<<<end>>>> -->

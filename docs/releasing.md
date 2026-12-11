@@ -3,10 +3,10 @@
 
 # Releasing
 
-<!-- <<<cog
+<!-- <<<<cog
 from cogdocs import get_file_contents
 cog.out(get_file_contents("releasing"))
->>> -->
+>>>> -->
 
 Releases are prepared with a script that a maintainer runs locally, then built
 and published by a GitHub Actions workflow:
@@ -113,6 +113,13 @@ candidates, and the stable release all come from the same branch.
     [ankitects/anki-landing-page](https://github.com/ankitects/anki-landing-page)
     to the new version, then pushes the change. This job uses the `release`
     environment, so a reviewer must approve it before it runs.
+
+### Documentation deployment
+
+Stable releases replace `mintlify-docs` from the release commit. Ensure the release
+branch includes any documentation fixes already published there. For publishing
+fixes without an app release, see
+[docs-site/README.md](https://github.com/ankitects/anki/blob/main/docs-site/README.md#deployment).
 
 ### Security and hotfix releases
 
@@ -337,4 +344,4 @@ Audio playback and recording is handled by the `anki-audio` package under **`qt/
     ```
 6. Once the package is published, update the pinned `anki-audio` version in **`qt/pyproject.toml`** to the new version.
 
-<!-- <<<end>>> -->
+<!-- <<<<end>>>> -->

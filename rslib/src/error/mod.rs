@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 mod db;
@@ -9,6 +9,7 @@ mod not_found;
 mod search;
 #[cfg(windows)]
 pub mod windows;
+mod zip_error;
 
 use anki_i18n::I18n;
 use anki_io::FileIoError;
@@ -29,6 +30,7 @@ pub use self::invalid_input::InvalidInputError;
 pub use self::invalid_input::OrInvalid;
 pub use self::not_found::NotFoundError;
 pub use self::not_found::OrNotFound;
+pub(crate) use self::zip_error::ZipResultExt;
 use crate::import_export::ImportError;
 use crate::links::HelpPage;
 

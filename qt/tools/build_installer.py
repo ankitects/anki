@@ -1,4 +1,4 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 from __future__ import annotations
@@ -25,28 +25,28 @@ _CHROMIUM_PAK_LANG_REMAP = {"tl": "fil"}
 _SUPPORT_PYTHON_TAG = "3.13"
 
 _MAC_SUPPORT_HASHES = {
-    "support_package_hash": "sha256:1e4630ba00f90bde7e44e54386bc5b2b860dce473d70c2cef9fe651642820bc1",
-    "stub_binary_hash": "sha256:cfd17fdf6a7018105292c458764e2ba54f15dd2187da004eab902cea89cdbfc6",
+    "support_package_hash": "sha256:46b5089960774ade0d027a6be2c6357af2fd3fc9946ffbe66bf68bb252c7fb38",
+    "stub_binary_hash": "sha256:effca5792599bd425e4c238acc2f8eb5a05b8e6dd241a3f799fa3fba435e699d",
 }
 
 # Hashes of the support packages/stub binaries pinned by support_revision and
 # stub_binary_revision in pyproject.toml
 _SUPPORT_HASHES: dict[tuple[str, str], dict[str, str]] = {
     ("win32", "AMD64"): {
-        "support_package_hash": "sha256:589dc1e9d02549ca5f680710307ff9b77f6e3ffc4aa3efccd7fa54eeeafac94b",
+        "support_package_hash": "sha256:0ba1ee4bfcbdc3a559d27e2e9ce76d04a7839947a23f46375872c755c0d463b8",
         "stub_binary_hash": "sha256:7a8d544123450499ce408e8bd0c7b17c664f32e3b1dcde72c4b885e33cd43bbb",
     },
     ("win32", "ARM64"): {
-        "support_package_hash": "sha256:68ce5ef796aa68dca7661d47164b0a6232a5f3d14f81ae2736150155c3ea8574",
+        "support_package_hash": "sha256:ab7392ca44f98a50cc344b6a9038ad61323ddc3850690004f2cb7690e3f24b8d",
         "stub_binary_hash": "sha256:bd57e168ccfd18add46d4e328eb7d956f26e75e5a2b6a177c3254fa89deeb643",
     },
     ("darwin", "arm64"): _MAC_SUPPORT_HASHES,
     ("darwin", "x86_64"): _MAC_SUPPORT_HASHES,
     ("linux", "x86_64"): {
-        "support_package_hash": "sha256:8a689a077337bea6d1c4bc0b7df1d52fcaa28f5f67e50df8bf417c1e3f9d8874",
+        "support_package_hash": "sha256:f2d2199eb25880e07863b391cf7124e7ffa1338b0d65600dfcec117c4223a7fb",
     },
     ("linux", "aarch64"): {
-        "support_package_hash": "sha256:01ce0ce9189feaead3298abf10d4efe998c55a489b3d5d38ca4f83dda7e7977e",
+        "support_package_hash": "sha256:55c00325f7c1fddf325dfc621aabdfbbac4dc54adda224af88ec411dc12db239",
     },
 }
 

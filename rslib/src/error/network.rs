@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use anki_i18n::I18n;
@@ -166,12 +166,6 @@ fn guess_reqwest_error(mut info: String) -> AnkiError {
     };
     AnkiError::NetworkError {
         source: NetworkError { info, kind },
-    }
-}
-
-impl From<zip::result::ZipError> for AnkiError {
-    fn from(err: zip::result::ZipError) -> Self {
-        AnkiError::sync_error(err.to_string(), SyncErrorKind::Other)
     }
 }
 

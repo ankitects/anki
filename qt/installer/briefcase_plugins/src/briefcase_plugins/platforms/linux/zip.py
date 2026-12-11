@@ -1,4 +1,4 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 from __future__ import annotations
@@ -16,10 +16,7 @@ from briefcase.commands import (
 from briefcase.config import DraftAppConfig, EnvManagerT, FinalizedAppConfig
 from briefcase.exceptions import BriefcaseCommandError
 from briefcase.integrations.subprocess import NativeAppContext
-from briefcase.platforms.linux import (
-    LinuxMixin,
-    LocalRequirementsMixin,
-)
+from briefcase.platforms.linux import LinuxMixin, LocalRequirementsMixin
 from tools.build_installer import get_platform_suffix
 
 
@@ -95,16 +92,16 @@ class LinuxZipMixin(LinuxMixin):
     def use_docker(self):
         return False
 
-
-class LinuxZipCreateCommand(LinuxZipMixin, LocalRequirementsMixin, CreateCommand):
-    description = "Create and populate a Linux zip project."
-
     def output_format_template_context(self, app: FinalizedAppConfig):
         app = cast(LinuxZipAppConfig, app)
         context = super().output_format_template_context(app)
         context["python_version"] = app.python_version_tag
 
         return context
+
+
+class LinuxZipCreateCommand(LinuxZipMixin, LocalRequirementsMixin, CreateCommand):
+    description = "Create and populate a Linux zip project."
 
 
 class LinuxZipUpdateCommand(LinuxZipCreateCommand, UpdateCommand):

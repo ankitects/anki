@@ -1,4 +1,4 @@
-# Copyright: Ankitects Pty Ltd and contributors
+# Copyright: Anki Software, LLC and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 import os
@@ -12,3 +12,10 @@ def qapp():
     from aqt.qt import QApplication
 
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def mw(mocker):
+    mw = mocker.patch("aqt.mw")
+    mw.pm.profile = {}
+    return mw
