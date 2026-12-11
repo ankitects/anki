@@ -313,6 +313,8 @@ impl Collection {
             }
         }
 
+        self.remove_undecodable_notetypes()?;
+
         // the note rebuilding process took care of adding tags back, so we just need
         // to ensure to restore the collapse state
         self.storage.restore_expanded_tags(&expanded_tags)?;
@@ -394,6 +396,36 @@ impl Collection {
         }
 
         Ok(removed)
+    }
+
+    /// Remove notetypes whose stored protobuf cannot be decoded. Any notes they
+    /// had were moved to a recovery notetype above, and one with no notes would
+    /// otherwise stay behind, failing every listing of the notetypes and
+    /// impossible to delete from inside Anki, since deleting it reads it first.
+    fn remove_undecodable_notetypes(&mut self) -> Result<()> {
+        for ntid in self.storage.get_all_notetype_ids()? {
+            match self.storage.get_notetype(ntid) {
+                Err(AnkiError::ProtoError { .. }) => {}
+                Ok(_) => continue,
+                Err(err) => return Err(err),
+            }
+            // the note pass above has moved every note off it; this only guards
+            // against deleting a notetype that notes still point at
+            let in_use: bool = self.storage.db.query_row(
+                "select exists(select 1 from notes where mid = ?)",
+                [ntid],
+                |row| row.get(0),
+            )?;
+            if in_use {
+                continue;
+            }
+            debug!("remove undecodable notetype: {}", ntid);
+            self.set_schema_modified()?;
+            self.state.notetype_cache.remove(&ntid);
+            self.clear_aux_config_for_notetype(ntid)?;
+            self.storage.remove_notetype(ntid)?;
+        }
+        Ok(())
     }
 
     fn recover_notetype(
@@ -604,8 +636,35 @@ mod test {
             col.storage.db_scalar::<u32>("select count(*) from notes")?,
             1
         );
-        // and the collection is usable again
+        // and the collection is usable again, the corrupt notetype included
         assert_eq!(col.check_database()?, Default::default());
+        col.clear_caches();
+        col.get_all_notetypes()?;
+        assert!(col.storage.get_notetype(nt.id)?.is_none());
+
+        Ok(())
+    }
+
+    /// A corrupt notetype with no notes is never reached by the note pass, but
+    /// it still breaks every listing of the notetypes.
+    #[test]
+    fn corrupt_unused_notetype() -> Result<()> {
+        let mut col = Collection::new();
+        let nt = col.get_notetype_by_name("Cloze")?.unwrap();
+        col.storage.db.execute(
+            "update templates set config = ? where ntid = ?",
+            params![vec![0xffu8; 70], nt.id],
+        )?;
+        col.clear_caches();
+        assert!(col.get_all_notetypes().is_err());
+
+        col.check_database()?;
+
+        col.clear_caches();
+        col.get_all_notetypes()?;
+        assert!(col.storage.get_notetype(nt.id)?.is_none());
+        // the stock notetypes the collection started with are left alone
+        assert!(col.get_notetype_by_name("Basic")?.is_some());
 
         Ok(())
     }
