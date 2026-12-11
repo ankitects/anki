@@ -222,6 +222,15 @@ mod test {
         col.update_note(&mut note)?;
         assert_eq!(note.tags, vec!["FOO", "FOO::BAR", "FOO::BAR::baz"]);
 
+        // "::" is matched from the left, so a third colon belongs to the child
+        col.storage.clear_all_tags()?;
+        note.tags = vec!["a:::b".into()];
+        col.update_note(&mut note)?;
+        assert_eq!(
+            col.tag_tree()?,
+            node("", 0, vec![node("a", 1, vec![leaf(":b", 2)])])
+        );
+
         Ok(())
     }
 }
