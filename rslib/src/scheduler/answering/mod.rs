@@ -32,8 +32,10 @@ use crate::deckconfig::DeckConfig;
 use crate::deckconfig::LeechAction;
 use crate::decks::Deck;
 use crate::prelude::*;
+use crate::revlog::SCHEDULER_SM2;
 use crate::scheduler::fsrs::memory_state::fsrs_item_for_memory_state;
 use crate::scheduler::fsrs::memory_state::get_decay_from_params;
+use crate::scheduler::fsrs::memory_state::scheduler_name_from_params;
 use crate::scheduler::states::PreviewState;
 use crate::search::SearchNode;
 
@@ -184,12 +186,17 @@ impl CardStateUpdater {
         self.card.reps += 1;
         self.card.desired_retention = self.desired_retention;
 
-        let revlog = match next {
+        let mut revlog = match next {
             NormalState::New(next) => self.apply_new_state(current, next),
             NormalState::Learning(next) => self.apply_learning_state(current, next),
             NormalState::Review(next) => self.apply_review_state(current, next),
             NormalState::Relearning(next) => self.apply_relearning_state(current, next),
         };
+        revlog.set_scheduler(if self.fsrs_next_states.is_some() {
+            scheduler_name_from_params(self.config.fsrs_params())
+        } else {
+            SCHEDULER_SM2
+        });
 
         if next.leeched() && self.config.inner.leech_action() == LeechAction::Suspend {
             self.card.queue = CardQueue::Suspended;
@@ -1039,6 +1046,83 @@ pub(crate) mod test {
             "elapsed_secs: {elapsed_secs} != expected_elapsed_secs: {expected_elapsed_secs}"
         );
 
+        Ok(())
+    }
+
+    fn answer_good_on(col: &mut Collection, card_id: CardId) -> Result<()> {
+        let states = col.get_scheduling_states(card_id)?;
+        col.answer_card(&mut CardAnswer {
+            card_id,
+            current_state: states.current,
+            new_state: states.good,
+            rating: Rating::Good,
+            answered_at: TimestampMillis::now(),
+            milliseconds_taken: 0,
+            custom_data: None,
+            from_queue: false,
+        })?;
+        Ok(())
+    }
+
+    fn revlog_schedulers(col: &Collection, card_id: CardId) -> Vec<String> {
+        let mut entries = col.storage.get_revlog_entries_for_card(card_id).unwrap();
+        entries.sort_by_key(|e| e.id);
+        entries.into_iter().map(|e| e.scheduler).collect()
+    }
+
+    #[test]
+    fn answer_card_records_sm2_scheduler_when_fsrs_is_off() -> Result<()> {
+        let (mut col, cids) = v3_test_collection(1)?;
+
+        answer_good_on(&mut col, cids[0])?;
+
+        assert_eq!(revlog_schedulers(&col, cids[0]), ["sm2"]);
+        Ok(())
+    }
+
+    #[test]
+    fn answer_card_records_fsrs_version_of_preset_params() -> Result<()> {
+        let defaults = fsrs::DEFAULT_PARAMETERS;
+        let cases: [(&[f32], &str); 4] = [
+            (&[], "fsrs-6"),
+            (&defaults[..17], "fsrs-4.5"),
+            (&defaults[..19], "fsrs-5"),
+            (&defaults[..21], "fsrs-6"),
+        ];
+        for (params, expected) in cases {
+            let (mut col, cids) = v3_test_collection(1)?;
+            col.set_config_bool(BoolKey::Fsrs, true, false)?;
+            let mut conf = col.get_deck_config(DeckConfigId(1), false)?.unwrap();
+            conf.inner.fsrs_params_6 = params.to_vec();
+            col.storage.update_deck_conf(&conf)?;
+
+            answer_good_on(&mut col, cids[0])?;
+
+            assert_eq!(revlog_schedulers(&col, cids[0]), [expected], "{params:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn revlog_scheduler_is_empty_when_no_algorithm_scheduled_the_card() -> Result<()> {
+        let (mut col, cids) = v3_test_collection(3)?;
+        col.set_config_bool(BoolKey::Fsrs, true, false)?;
+        let [set_due, reset, crammed] = cids[..] else {
+            unreachable!()
+        };
+        col.set_due_date(&[set_due], "1", None)?;
+        col.reschedule_cards_as_new(&[reset], true, false, false, None)?;
+        let mut filtered = Deck::new_filtered();
+        filtered.filtered_mut()?.search_terms[0].search = format!("cid:{crammed}");
+        filtered.filtered_mut()?.reschedule = false;
+        col.add_or_update_deck(&mut filtered)?;
+        col.rebuild_filtered_deck(filtered.id)?;
+
+        answer_good_on(&mut col, crammed)?;
+
+        assert_eq!(revlog_schedulers(&col, set_due), [""]);
+        assert_eq!(revlog_schedulers(&col, reset), [""]);
+        assert_eq!(revlog_schedulers(&col, crammed), [""]);
         Ok(())
     }
 }

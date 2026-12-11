@@ -46,6 +46,19 @@ pub(crate) fn get_decay_from_params(params: &[f32]) -> f32 {
     }
 }
 
+/// The revlog scheduler name for reviews scheduled with these parameters.
+/// Only meaningful for lengths `FSRS::new()` accepts: FSRS-4.5 and FSRS-5
+/// parameters are padded into the FSRS-6 model, which then behaves as the
+/// older version.
+pub(crate) fn scheduler_name_from_params(params: &[f32]) -> &'static str {
+    match params.len() {
+        17 => "fsrs-4.5",
+        19 => "fsrs-5",
+        // 21 parameters, or empty for the FSRS-6 defaults
+        _ => "fsrs-6",
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct UpdateMemoryStateRequest {
     pub params: Params,
@@ -748,6 +761,7 @@ mod tests {
                 ease_factor: 2500,
                 taken_millis: 0,
                 review_kind: RevlogReviewKind::Review,
+                scheduler: String::new(),
             };
             col.storage.add_revlog_entry(&rev, true)?;
             Ok(card_id)
@@ -1143,6 +1157,7 @@ mod tests {
                 ease_factor: 0,
                 taken_millis: 0,
                 review_kind: RevlogReviewKind::Manual,
+                scheduler: String::new(),
             };
             col.storage.add_revlog_entry(&reset, true)?;
 

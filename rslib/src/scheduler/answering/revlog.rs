@@ -2,6 +2,7 @@
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use crate::prelude::*;
+use crate::revlog::is_valid_scheduler_name;
 use crate::revlog::RevlogEntry;
 use crate::revlog::RevlogReviewKind;
 use crate::scheduler::states::CardState;
@@ -12,6 +13,8 @@ pub struct RevlogEntryPartial {
     last_interval: IntervalKind,
     ease_factor: f32,
     review_kind: RevlogReviewKind,
+    /// Empty unless set by [Self::set_scheduler].
+    scheduler: &'static str,
 }
 
 impl RevlogEntryPartial {
@@ -29,6 +32,7 @@ impl RevlogEntryPartial {
             last_interval: current_interval,
             ease_factor,
             review_kind: current.revlog_kind(),
+            scheduler: "",
         }
     }
 
@@ -50,6 +54,12 @@ impl RevlogEntryPartial {
             ease_factor: (self.ease_factor * 1000.0).round() as u32,
             taken_millis,
             review_kind: self.review_kind,
+            scheduler: self.scheduler.into(),
         }
+    }
+
+    pub(super) fn set_scheduler(&mut self, scheduler: &'static str) {
+        debug_assert!(is_valid_scheduler_name(scheduler), "{scheduler:?}");
+        self.scheduler = scheduler;
     }
 }

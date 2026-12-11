@@ -9,7 +9,7 @@ use crate::sync::error::HttpResult;
 use crate::sync::error::OrHttpErr;
 
 pub const SYNC_VERSION_MIN: u8 = SYNC_VERSION_08_SESSIONKEY;
-pub const SYNC_VERSION_MAX: u8 = SYNC_VERSION_11_DIRECT_POST;
+pub const SYNC_VERSION_MAX: u8 = SYNC_VERSION_12_SCHEDULER;
 
 /// Added in 2013. Introduced a session key to identify parallel attempts at
 /// syncing. At the end of 2022, only used by 0.045% of syncers. Half are
@@ -33,6 +33,10 @@ pub const SYNC_VERSION_10_V2_TIMEZONE: u8 = 10;
 /// media syncs. Schema 18 uploads/downloads are now supported, and hostNum has
 /// been deprecated in favour of a redirect.
 pub const SYNC_VERSION_11_DIRECT_POST: u8 = 11;
+
+/// Revlog entries carry a trailing `scheduler` element, and the collection
+/// uses schema 19.
+pub const SYNC_VERSION_12_SCHEDULER: u8 = 12;
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy)]
 #[repr(transparent)]
@@ -73,8 +77,14 @@ impl SyncVersion {
     pub fn collection_schema(&self) -> SchemaVersion {
         if self.is_multipart() {
             SchemaVersion::V11
-        } else {
+        } else if self.0 < SYNC_VERSION_12_SCHEDULER {
             SchemaVersion::V18
+        } else {
+            SchemaVersion::V19
         }
+    }
+
+    pub fn is_legacy_revlog(&self) -> bool {
+        self.0 < SYNC_VERSION_12_SCHEDULER
     }
 }

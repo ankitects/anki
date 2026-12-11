@@ -53,22 +53,22 @@ impl Collection {
         let mut progress = self.new_progress_handler();
         let colpkg_name = out_path.as_ref();
         let temp_colpkg = new_tempfile_in_parent_of(colpkg_name)?;
-        let src_path = self.col_path.clone();
         let src_media_folder = if include_media {
             Some(self.media_folder.clone())
         } else {
             None
         };
         let tr = self.tr.clone();
-        self.close(Some(if legacy {
+        // export a downgraded copy, leaving the open collection's schema alone
+        let col_copy = self.close_and_copy_downgraded(if legacy {
             SchemaVersion::V11
         } else {
             SchemaVersion::V18
-        }))?;
+        })?;
 
         export_collection_file(
             temp_colpkg.path(),
-            &src_path,
+            col_copy.path(),
             src_media_folder,
             legacy,
             &tr,
