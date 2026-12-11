@@ -22,6 +22,7 @@ class TagLimit(QDialog):
     ) -> None:
         "Ask user to select tags. on_success() will be called with selected included and excluded tags."
         QDialog.__init__(self, parent, Qt.WindowType.Window)
+        aqt.mw.garbage_collect_on_dialog_finish(self)
         self.tags = tags
         self.form = aqt.forms.taglimit.Ui_Dialog()
         self.form.setupUi(self)

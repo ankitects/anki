@@ -61,6 +61,7 @@ class CustomStudy(QDialog):
         "Don't call this directly; use CustomStudy.fetch_data_and_show()."
         QDialog.__init__(self, mw)
         self.mw = mw
+        mw.garbage_collect_on_dialog_finish(self)
         self.deck_id = deck_id
         self.card_count = card_count
         self.defaults = defaults

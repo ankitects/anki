@@ -40,6 +40,7 @@ class Preferences(QDialog):
     def __init__(self, mw: AnkiQt) -> None:
         QDialog.__init__(self, mw, Qt.WindowType.Window)
         self.mw = mw
+        mw.garbage_collect_on_dialog_finish(self)
         self.prof = self.mw.pm.profile
         self.form = aqt.forms.preferences.Ui_Preferences()
         self.form.setupUi(self)
