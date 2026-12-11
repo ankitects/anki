@@ -15,7 +15,7 @@ import pytest
 from anki.collection import OpChanges
 from aqt import mediasrv
 from aqt.mediasrv import (
-    TRUSTED_PAGE_CSP,
+    SVELTEKIT_PAGE_CSP,
     UNTRUSTED_MEDIA_CSP,
     WEB_PAGE_CSP,
     BundledFileRequest,
@@ -329,7 +329,7 @@ class TestTrustedPageCSP:
             "sveltekit/index.html", sveltekit_route="deck-options"
         )
         resp = self._serve_builtin(monkeypatch, request, self.SVELTEKIT_INDEX)
-        assert _get_csp(resp) == TRUSTED_PAGE_CSP
+        assert _get_csp(resp) == SVELTEKIT_PAGE_CSP
         assert b"content-security-policy" not in resp.get_data()
 
     def test_trusted_sveltekit_page_uses_trusted_types(self, monkeypatch) -> None:
@@ -341,6 +341,16 @@ class TestTrustedPageCSP:
         assert "require-trusted-types-for" in csp
         assert "trusted-types default" in csp
         assert b"content-security-policy" not in resp.get_data()
+
+    @pytest.mark.parametrize("route", ["editor", "image-occlusion"])
+    def test_untrusted_sveltekit_page_uses_trusted_types(
+        self, monkeypatch, route: str
+    ) -> None:
+        request = BundledFileRequest("sveltekit/index.html", sveltekit_route=route)
+        resp = self._serve_builtin(monkeypatch, request, self.SVELTEKIT_INDEX)
+        csp = _get_csp(resp)
+        assert "require-trusted-types-for" in csp
+        assert "trusted-types default" in csp
 
     @pytest.mark.parametrize("route", ["editor", "image-occlusion"])
     def test_untrusted_sveltekit_page_refuses_framing(
