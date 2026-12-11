@@ -255,3 +255,178 @@ fn apply_update_to_filtered_deck(deck: &mut Deck, update: FilteredDeckForUpdate)
     deck.name = NativeDeckName::from_human_name(&update.human_name);
     deck.kind = DeckKind::Filtered(update.config);
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::card::CardQueue;
+    use crate::tests::NoteAdder;
+
+    fn add_notes_with_undo_and_redo(col: &mut Collection) -> Result<(NoteId, NoteId)> {
+        let a = NoteAdder::basic(col).fields(&["A", ""]).add(col);
+        let b = NoteAdder::basic(col).fields(&["B", ""]).add(col);
+        col.undo()?;
+        assert_eq!(
+            (col.can_undo(), col.can_redo()),
+            (Some(&Op::AddNote), Some(&Op::AddNote))
+        );
+        Ok((a.id, b.id))
+    }
+
+    #[test]
+    fn rebuild_filtered_deck_preserves_history_when_deck_is_normal() -> Result<()> {
+        let mut col = Collection::new();
+        let (a, b) = add_notes_with_undo_and_redo(&mut col)?;
+        let deck_before = col.storage.get_deck(DeckId(1))?.unwrap();
+        let cards_before = col.storage.all_cards_of_note(a)?;
+
+        assert!(matches!(
+            col.rebuild_filtered_deck(DeckId(1)),
+            Err(AnkiError::FilteredDeckError {
+                source: FilteredDeckError::FilteredDeckRequired
+            })
+        ));
+
+        assert_eq!(col.storage.get_deck(DeckId(1))?, Some(deck_before));
+        assert!(col.storage.get_note(a)?.is_some());
+        assert_eq!(col.storage.all_cards_of_note(a)?, cards_before);
+        assert!(col.storage.get_note(b)?.is_none());
+        assert!(col.storage.all_cards_of_note(b)?.is_empty());
+        assert_eq!(
+            (col.can_undo(), col.can_redo()),
+            (Some(&Op::AddNote), Some(&Op::AddNote))
+        );
+
+        col.undo()?;
+        assert!(col.storage.get_note(a)?.is_none());
+        assert!(col.storage.all_cards_of_note(a)?.is_empty());
+        col.redo()?;
+        assert!(col.storage.get_note(a)?.is_some());
+        assert_eq!(col.storage.all_cards_of_note(a)?.len(), 1);
+        assert!(col.storage.get_note(b)?.is_none());
+        col.redo()?;
+        assert!(col.storage.get_note(b)?.is_some());
+        assert_eq!(col.storage.all_cards_of_note(b)?.len(), 1);
+        assert_eq!(col.can_redo(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn filtered_deck_creation_preserves_history_when_no_cards_match() -> Result<()> {
+        let mut col = Collection::new();
+        let (a, b) = add_notes_with_undo_and_redo(&mut col)?;
+        let decks_before = col.storage.get_all_deck_names()?;
+        let cards_before = col.storage.all_cards_of_note(a)?;
+        let current_deck_before = col.get_current_deck_id();
+
+        let mut update = col.get_or_create_filtered_deck(DeckId(0))?;
+        update.human_name = "No Matches".into();
+        update.config.search_terms = vec![FilteredSearchTerm {
+            search: "tag:missing".into(),
+            limit: 100,
+            ..Default::default()
+        }];
+        update.allow_empty = false;
+
+        assert!(matches!(
+            col.add_or_update_filtered_deck(update),
+            Err(AnkiError::FilteredDeckError {
+                source: FilteredDeckError::SearchReturnedNoCards
+            })
+        ));
+
+        assert_eq!(col.get_deck_id("No Matches")?, None);
+        assert_eq!(col.storage.get_all_deck_names()?, decks_before);
+        assert_eq!(col.get_current_deck_id(), current_deck_before);
+        assert!(col.storage.get_note(a)?.is_some());
+        assert_eq!(col.storage.all_cards_of_note(a)?, cards_before);
+        assert!(col.storage.get_note(b)?.is_none());
+        assert!(col.storage.all_cards_of_note(b)?.is_empty());
+        assert_eq!(
+            (col.can_undo(), col.can_redo()),
+            (Some(&Op::AddNote), Some(&Op::AddNote))
+        );
+
+        col.undo()?;
+        assert!(col.storage.get_note(a)?.is_none());
+        assert!(col.storage.all_cards_of_note(a)?.is_empty());
+        col.redo()?;
+        assert!(col.storage.get_note(a)?.is_some());
+        assert_eq!(col.storage.all_cards_of_note(a)?.len(), 1);
+        assert!(col.storage.get_note(b)?.is_none());
+        col.redo()?;
+        assert!(col.storage.get_note(b)?.is_some());
+        assert_eq!(col.storage.all_cards_of_note(b)?.len(), 1);
+        assert_eq!(col.can_redo(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn filtered_deck_update_rolls_back_and_preserves_undo_when_no_cards_match() -> Result<()> {
+        let mut col = Collection::new();
+        let note = NoteAdder::basic(&mut col).add(&mut col);
+        let home_card = col.storage.all_cards_of_note(note.id)?.remove(0);
+        assert!(home_card.due > 0);
+
+        let mut update = col.get_or_create_filtered_deck(DeckId(0))?;
+        update.human_name = "Populated".into();
+        update.config.search_terms = vec![FilteredSearchTerm {
+            search: "deck:Default".into(),
+            limit: 100,
+            ..Default::default()
+        }];
+        update.config.reschedule = false;
+        update.allow_empty = false;
+        let did = col.add_or_update_filtered_deck(update)?.output;
+        let deck_before = col.storage.get_deck(did)?.unwrap();
+        let filtered_card = col.storage.get_card(home_card.id)?.unwrap();
+        assert_eq!(filtered_card.deck_id, did);
+        assert_eq!(filtered_card.original_deck_id, home_card.deck_id);
+        assert_eq!(filtered_card.original_due, home_card.due);
+        assert_ne!(filtered_card.due, home_card.due);
+        assert_eq!(filtered_card.queue, CardQueue::Review);
+        assert_ne!(filtered_card.queue, home_card.queue);
+        assert_eq!(col.can_undo(), Some(&Op::BuildFilteredDeck));
+
+        // The update saves settings and empties the deck before rejecting the search.
+        let mut update = col.get_or_create_filtered_deck(did)?;
+        update.config.search_terms[0].search = "tag:missing".into();
+        update.config.reschedule = true;
+        update.allow_empty = false;
+        assert!(matches!(
+            col.add_or_update_filtered_deck(update),
+            Err(AnkiError::FilteredDeckError {
+                source: FilteredDeckError::SearchReturnedNoCards
+            })
+        ));
+
+        let restored_deck = col.storage.get_deck(did)?.unwrap();
+        assert_eq!(restored_deck.name, deck_before.name);
+        assert_eq!(restored_deck.filtered()?, deck_before.filtered()?);
+        let card = col.storage.get_card(home_card.id)?.unwrap();
+        assert_eq!(card.deck_id, filtered_card.deck_id);
+        assert_eq!(card.original_deck_id, filtered_card.original_deck_id);
+        assert_eq!(card.due, filtered_card.due);
+        assert_eq!(card.original_due, filtered_card.original_due);
+        assert_eq!(card.queue, filtered_card.queue);
+        assert_eq!(card.ctype, filtered_card.ctype);
+        assert_eq!(col.can_undo(), Some(&Op::BuildFilteredDeck));
+
+        col.undo()?;
+        assert!(col.storage.get_deck(did)?.is_none());
+        let card = col.storage.get_card(home_card.id)?.unwrap();
+        assert_eq!(card.deck_id, home_card.deck_id);
+        assert_eq!(card.original_deck_id, home_card.original_deck_id);
+        assert_eq!(card.due, home_card.due);
+        assert_eq!(card.original_due, home_card.original_due);
+        assert_eq!(card.queue, home_card.queue);
+        assert_eq!(card.ctype, home_card.ctype);
+        assert!(col.storage.get_note(note.id)?.is_some());
+
+        assert_eq!(col.can_undo(), Some(&Op::AddNote));
+        col.undo()?;
+        assert!(col.storage.get_note(note.id)?.is_none());
+        assert!(col.storage.get_card(home_card.id)?.is_none());
+        Ok(())
+    }
+}

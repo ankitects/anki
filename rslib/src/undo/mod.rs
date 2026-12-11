@@ -73,9 +73,6 @@ impl UndoManager {
         if op.is_none() {
             self.undo_steps.clear();
             self.redo_steps.clear();
-        } else if self.mode == UndoMode::NormalOp {
-            // a normal op clears the redo queue
-            self.redo_steps.clear();
         }
         self.current_step = op.map(|op| UndoableOp {
             kind: op,
@@ -89,6 +86,11 @@ impl UndoManager {
     }
 
     fn end_step(&mut self, skip_undo: bool) {
+        // Only a successful normal operation invalidates Redo. Clear it even
+        // when the operation made no changes or deliberately skips Undo.
+        if self.mode == UndoMode::NormalOp {
+            self.redo_steps.clear();
+        }
         if let Some(step) = self.current_step.take() {
             if step.has_changes() && !skip_undo {
                 if self.mode == UndoMode::Undoing {
@@ -228,6 +230,26 @@ impl Collection {
     pub(crate) fn discard_undo_and_study_queues(&mut self) {
         self.state.undo.begin_step(None);
         self.clear_study_queues();
+    }
+
+    /// Discard a rolled-back step only if completed history remains usable.
+    pub(crate) fn discard_current_undo_step(&mut self, counter: usize) -> bool {
+        let undo = &mut self.state.undo;
+
+        if undo.counter != counter
+            || undo.current_step.as_ref().map(|step| step.counter) != Some(counter)
+            || undo
+                .undo_steps
+                .iter()
+                .chain(&undo.redo_steps)
+                .flat_map(|step| &step.changes)
+                .any(|change| matches!(change, UndoableChange::Queue(_)))
+        {
+            return false;
+        }
+
+        undo.current_step = None;
+        true
     }
 
     pub(crate) fn update_state_after_dbproxy_modification(&mut self) {
