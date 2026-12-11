@@ -21,7 +21,30 @@ interface AnkiFixtures {
     legacyEditor: Page;
 }
 
-async function installBridgeStub(page: Page): Promise<void> {
+interface AnkiOptions {
+    /** Keep the production "default" Trusted Types policy (raw strings allowed). */
+    defaultTrustedTypesPolicy: boolean;
+}
+
+export async function disableDefaultTrustedTypesPolicy(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+        // e2e tests only run in Chromium
+        // eslint-disable-next-line compat/compat
+        const factory = window.trustedTypes;
+        if (!factory) {
+            return;
+        }
+        const createPolicy = factory.createPolicy.bind(factory);
+        factory.createPolicy = ((name, rules) =>
+            name === "default"
+                // Hand back the rules unregistered, as the polyfill in
+                // trusted-types.ts does, so raw strings reach sinks and fail.
+                ? rules
+                : createPolicy(name, rules)) as typeof factory.createPolicy;
+    });
+}
+
+export async function installBridgeStub(page: Page): Promise<void> {
     // Runs before any page script; intercepts window.bridgeCommand so the
     // editor doesn't throw when Qt's webChannelTransport is unavailable, and
     // records every call for assertion.
@@ -36,7 +59,16 @@ async function installBridgeStub(page: Page): Promise<void> {
     });
 }
 
-export const test = base.extend<AnkiFixtures>({
+export const test = base.extend<AnkiFixtures & AnkiOptions>({
+    defaultTrustedTypesPolicy: [false, { option: true }],
+
+    page: async ({ page, defaultTrustedTypesPolicy }, use) => {
+        if (!defaultTrustedTypesPolicy) {
+            await disableDefaultTrustedTypesPolicy(page);
+        }
+        await use(page);
+    },
+
     editorPage: async ({ page }, use) => {
         await installBridgeStub(page);
         await page.goto("/editor/?mode=add", { waitUntil: "domcontentloaded" });
