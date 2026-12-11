@@ -62,18 +62,34 @@ def test_packagedcmd_returns_absolute_path_when_anki_audio_available():
     )
 
 
+class MPVNotFoundError(Exception):
+    pass
+
+
 def _resolved_mpv_command(args: list[str]) -> tuple[list[str], dict[str, str]]:
     cmd, env = _packagedCmd(args)
     mpv = cmd[0]
     if not Path(mpv).is_absolute():
         mpv = shutil.which(mpv)
         if mpv is None:
-            pytest.skip("mpv not found")
+            raise MPVNotFoundError()
         cmd[0] = mpv
 
     return cmd, env
 
 
+def mpv_is_available() -> bool:
+    try:
+        cmd, env = _resolved_mpv_command(["mpv"])
+        return True
+    except MPVNotFoundError:
+        return False
+
+
+MPV_IS_AVAILABLE = mpv_is_available()
+
+
+@pytest.mark.skipif(not MPV_IS_AVAILABLE, reason="mpv is not available")
 def test_mpv_binary_runs():
     cmd, env = _resolved_mpv_command(["mpv"])
     result = subprocess.run(cmd + ["--version"], env=env, capture_output=True)
@@ -91,6 +107,7 @@ def generated_wav(tmp_path: Path) -> Path:
     return wav_path
 
 
+@pytest.mark.skipif(not MPV_IS_AVAILABLE, reason="mpv is not available")
 def test_mpv_can_play_generated_wav(generated_wav: Path):
     cmd, env = _resolved_mpv_command(
         [
@@ -118,7 +135,7 @@ def taskman() -> TaskManager:
     return mock
 
 
-@pytest.mark.skipif(is_lin, reason="mpv is not bundled for Linux")
+@pytest.mark.skipif(not MPV_IS_AVAILABLE, reason="mpv is not available")
 def test_mpvmanager_can_play_generated_wav(
     monkeypatch, tmp_path: Path, generated_wav: Path, taskman: TaskManager
 ):
@@ -145,7 +162,7 @@ def test_mpvmanager_can_play_generated_wav(
     assert not manager.is_running()
 
 
-@pytest.mark.skipif(is_lin, reason="mpv is not bundled for Linux")
+@pytest.mark.skipif(not MPV_IS_AVAILABLE, reason="mpv is not available")
 def test_mpvmanager_play_restarts_mpv_when_process_has_died(
     monkeypatch, tmp_path: Path, generated_wav: Path, taskman: TaskManager
 ):
