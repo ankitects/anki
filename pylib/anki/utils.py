@@ -27,7 +27,7 @@ try:
     import orjson
 
     to_json_bytes: Callable[[Any], bytes] = orjson.dumps
-    from_json_bytes = orjson.loads
+    from_json_bytes: Callable[[Any], Any] = orjson.loads
 except Exception:
     print("orjson is missing; DB operations will be slower")
 
