@@ -2,8 +2,6 @@
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 import { fragmentToString, nodeContainsInlineContent, nodeIsElement } from "@tslib/dom";
-import { createDummyDoc } from "@tslib/parsing";
-
 import { untrustedNoteHTML } from "@tslib/trusted-types";
 import { decoratedElements } from "../decorated-elements";
 
@@ -26,7 +24,7 @@ export function storedToFragment(storedHTML: string): DocumentFragment {
     const fragment = document
         .createRange()
         .createContextualFragment(
-            untrustedNoteHTML(createDummyDoc(adjustInputHTML(storedHTML))) as unknown as string,
+            untrustedNoteHTML(adjustInputHTML(storedHTML)) as unknown as string,
         );
 
     adjustInputFragment(fragment);
