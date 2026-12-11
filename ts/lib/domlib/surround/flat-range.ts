@@ -9,21 +9,12 @@ import { ascend } from "@tslib/node";
  */
 export class FlatRange {
     private constructor(
-        public parent: Node,
-        public startIndex: number,
-        public endIndex: number,
+        private first: ChildNode,
+        private last: ChildNode,
     ) {}
 
-    /**
-     * The new flat range does not represent the range itself but
-     * rather a possible new node that surrounds the boundary points
-     * (node, start) till (node, end).
-     *
-     * @remarks
-     * Indices should be >= 0 and startIndex <= endIndex.
-     */
-    static make(node: Node, startIndex: number, endIndex = startIndex + 1): FlatRange {
-        return new FlatRange(node, startIndex, endIndex);
+    static fromNode(node: ChildNode): FlatRange {
+        return new FlatRange(node, node);
     }
 
     /**
@@ -31,75 +22,52 @@ export class FlatRange {
      * Must be sibling flat ranges.
      */
     static merge(before: FlatRange, after: FlatRange): FlatRange {
-        return FlatRange.make(before.parent, before.startIndex, after.endIndex);
+        return new FlatRange(before.first, after.last);
     }
 
-    /**
-     * @remarks
-     */
-    static fromNode(node: Node): FlatRange {
-        const parent = ascend(node);
-        const index = Array.prototype.indexOf.call(parent.childNodes, node);
-
-        return FlatRange.make(parent, index);
+    get parent(): Node {
+        return ascend(this.first);
     }
 
     get firstChild(): ChildNode {
-        return this.parent.childNodes[this.startIndex];
+        return this.first;
     }
 
     get lastChild(): ChildNode {
-        return this.parent.childNodes[this.endIndex - 1];
+        return this.last;
     }
 
     /**
      * @see `fromNode`
      */
-    select(node: Node): void {
-        this.parent = ascend(node);
-        this.startIndex = Array.prototype.indexOf.call(this.parent.childNodes, node);
-        this.endIndex = this.startIndex + 1;
+    select(node: ChildNode): void {
+        this.first = node;
+        this.last = node;
     }
 
     toDOMRange(): Range {
         const range = new Range();
-        range.setStart(this.parent, this.startIndex);
-        range.setEnd(this.parent, this.endIndex);
-
-        if (range.collapsed) {
-            // If the range is collapsed to a single element, move the range inside the element.
-            // This prevents putting the surround above the base element.
-            const selected = range.commonAncestorContainer.childNodes[range.startOffset];
-
-            if (nodeIsElement(selected)) {
-                range.selectNode(selected);
-            }
-        }
+        range.setStartBefore(this.first);
+        range.setEndAfter(this.last);
 
         return range;
     }
 
     [Symbol.iterator](): Iterator<ChildNode, null, unknown> {
-        const parent = this.parent;
-        const end = this.endIndex;
-        let step = this.startIndex;
+        const last = this.last;
+        let next: ChildNode | null = this.first;
 
         return {
             next(): IteratorResult<ChildNode, null> {
-                if (step >= end) {
+                if (!next) {
                     return { value: null, done: true };
                 }
 
-                return { value: parent.childNodes[step++], done: false };
+                const value = next;
+                next = value === last ? null : value.nextSibling;
+                return { value, done: false };
             },
         };
-    }
-
-    /**
-     * @returns Amount of contained nodes
-     */
-    get length(): number {
-        return this.endIndex - this.startIndex;
     }
 
     toString(): string {
