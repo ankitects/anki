@@ -48,14 +48,7 @@ from aqt.operations import on_op_finished
 from aqt.operations.deck import update_deck_configs as update_deck_configs_op
 from aqt.progress import ProgressUpdate
 from aqt.qt import *
-from aqt.utils import (
-    aqt_data_path,
-    askUser,
-    openLink,
-    show_info,
-    show_warning,
-    tr,
-)
+from aqt.utils import aqt_data_path, askUser, openLink, show_info, show_warning, tr
 
 if TYPE_CHECKING:
     from aqt.webview import AnkiWebView
@@ -107,8 +100,7 @@ UNTRUSTED_MEDIA_CSP = "; ".join(
 
 # Our pages are always shown top-level
 WEB_PAGE_CSP = "frame-ancestors 'none'"
-
-TRUSTED_PAGE_CSP = "; ".join(
+SVELTEKIT_PAGE_CSP = "; ".join(
     (
         WEB_PAGE_CSP,
         "require-trusted-types-for 'script'",
@@ -124,7 +116,7 @@ def _untrusted_page_content_security_policy(port: int, script_src: str) -> str:
             f"script-src {script_src}",
             f"base-uri http://127.0.0.1:{port}",
             "form-action 'none'",
-            TRUSTED_PAGE_CSP,
+            SVELTEKIT_PAGE_CSP,
         )
     )
 
@@ -495,7 +487,7 @@ def _handle_builtin_file_request(request: BundledFileRequest) -> Response:
             elif is_index:
                 # Replace the default CSP directive set in the SvelteKit config
                 response.set_data(_strip_csp_meta(data))
-                response.headers["Content-Security-Policy"] = TRUSTED_PAGE_CSP
+                response.headers["Content-Security-Policy"] = SVELTEKIT_PAGE_CSP
         elif mimetype == "text/html":
             response.headers["Content-Security-Policy"] = WEB_PAGE_CSP
 
