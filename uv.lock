@@ -133,7 +133,7 @@ docs = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "briefcase", specifier = ">=0.4.5" },
+    { name = "briefcase", specifier = ">=0.4.8" },
     { name = "cogapp", specifier = ">=3.6.0" },
     { name = "complexipy", specifier = ">=5.6.0" },
     { name = "coverage", specifier = ">=7.15.3" },
@@ -432,7 +432,7 @@ wheels = [
 
 [[package]]
 name = "briefcase"
-version = "0.4.7"
+version = "0.4.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "chardet" },
@@ -452,9 +452,9 @@ dependencies = [
     { name = "wheel" },
     { name = "xbuild" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/23/dc/79fc1baf51febdd8854a4e219190f16065e645ace954fd8a46bdb3912897/briefcase-0.4.7.tar.gz", hash = "sha256:a9ea1c5e7603eba82c22a51694077a6b96e3335756dee61a994ad64e091372c3", size = 2734495, upload-time = "2026-10-27T02:36:38.671Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/11/99/630d0fc237f0122d0c0a26ecbf0d0ddf862fb5638a24184c16dc224c99a3/briefcase-0.4.8.tar.gz", hash = "sha256:db4d2fb5d89180bdf5ea1f6384c5726a793d79e7c8f62d34778a0751d1be537c", size = 2783521, upload-time = "2026-12-09T08:39:14.641Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8a/61/6a8a602090c1b253ca79667b9b54610192538ba1475a79f7c9ccf3149bc4/briefcase-0.4.7-py3-none-any.whl", hash = "sha256:ce6784a9ca389e4afde39f8537a68c0ca2cb065c38479fda53ec0e7e4e264278", size = 305521, upload-time = "2026-10-27T02:36:35.464Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/49/863f41867ac18ba24a3c1c4a3dd0d80cbc2bd4b9f511605ebb3dc0acf308/briefcase-0.4.8-py3-none-any.whl", hash = "sha256:1456e7bda8857fe408257c016d0e2665a11eedf0ac6f9aac1bc08bf6e7d69110", size = 317230, upload-time = "2026-12-09T08:39:11.975Z" },
 ]
 
 [[package]]
@@ -896,15 +896,15 @@ wheels = [
 
 [[package]]
 name = "dmgbuild"
-version = "1.6.7"
+version = "2.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ds-store" },
     { name = "mac-alias" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a7/a5/f4dbd63c96902de8f2427a82518aaeedac0006587409294e55a14e45f367/dmgbuild-1.6.7.tar.gz", hash = "sha256:676b17acd448899f6d4a83b2184e0657480444ecb6ac9c4922889efad9e5dbfb", size = 36938, upload-time = "2026-01-15T23:13:43.779Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/96/b6/0c00a7e313e984d6da57d365801320763930bdb131791fa7ef5083acf521/dmgbuild-2.0.0.tar.gz", hash = "sha256:8775460fd888aebf56ed1eb9b947ac67e0a100eae2c23718aceb6bfd54ef99d3", size = 67652, upload-time = "2026-11-16T03:48:25.223Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6c/4a/8812638bba991a55a4b670806ab9cf60207077401893bb308eb1b04f288c/dmgbuild-1.6.7-py3-none-any.whl", hash = "sha256:37ee5771c377beb3203d9164aae8046ffed8531c06edf9227f5788b3c599b1bf", size = 34853, upload-time = "2026-01-15T23:13:41.854Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/e6/c05f595fd48046d85e8dd47f6ef9d0f2ce82ad2c263f8e04c2fdf8fdcae3/dmgbuild-2.0.0-py3-none-any.whl", hash = "sha256:3d4f33f3a0def7ae2a43701a40aa6ae341f90445433694abd4bc67aab779d2f8", size = 35678, upload-time = "2026-11-16T03:48:23.863Z" },
 ]
 
 [[package]]
