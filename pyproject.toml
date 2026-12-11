@@ -46,6 +46,7 @@ docs = [
 exclude-newer = "7 days"
 exclude-newer-package = { anki-mac-helper = false, anki-audio = false, briefcase = false, certifi = false, pip = false, virtualenv = false, meteorjson = false, meteorjson-orjson = false }
 required-version = ">=0.9.25"
+exclude-dependencies = ["orjson"]
 
 [tool.uv.workspace]
 members = ["pylib", "qt", "qt/installer/briefcase_plugins"]
