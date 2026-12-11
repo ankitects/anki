@@ -68,6 +68,7 @@ class AnkiWebViewKind(Enum):
     IMPORT_LOG = "import log"
     IMPORT_ANKI_PACKAGE = "anki package import"
     PREFERENCES = "preferences"
+    CUSTOM_STUDY = "custom study"
 
 
 def _is_internal_url(url: QUrl) -> bool:
@@ -198,6 +199,7 @@ class AnkiWebPage(QWebEnginePage):
             AnkiWebViewKind.IMPORT_CSV,
             AnkiWebViewKind.IMPORT_LOG,
             AnkiWebViewKind.PREFERENCES,
+            AnkiWebViewKind.CUSTOM_STUDY,
         )
 
         global _profile_with_api_access, _profile_without_api_access

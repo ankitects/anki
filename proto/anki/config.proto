@@ -70,6 +70,7 @@ enum ExperimentalFeatureFlag {
   TEST_FLAG = 0;
   SVELTE_EDITOR = 1;
   SVELTE_REVIEWER = 2;
+  SVELTE_CUSTOM_STUDY = 3;
 }
 
 message GetConfigBoolRequest {

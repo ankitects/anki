@@ -31,6 +31,12 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
             key={ExperimentalFeatureFlag.SVELTE_EDITOR}
             {labPerfs}
         ></LabItem>
+        <LabItem
+            title="Custom Study Rework"
+            description="Enables an experimental web version of the Custom Study screen. You can also hold shift while opening it to temporarily toggle this option on or off. <a href='https://forums.ankiweb.net/t/pilot-moving-the-custom-study-dialog-to-a-web-page-feedback-before-any-code/74755'>See&nbsp;forum&nbsp;post</a>"
+            key={ExperimentalFeatureFlag.SVELTE_CUSTOM_STUDY}
+            {labPerfs}
+        ></LabItem>
         <!-- <LabItem
             title="Ping"
             description="Enable this experiment and see an alert every time you load this profile. Used for testing the experiment interface."
