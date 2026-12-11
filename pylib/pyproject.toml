@@ -19,7 +19,7 @@ urls.homepage = "https://apps.ankiweb.net/"
 dependencies = [
   "decorator",
   "markdown",
-  "orjson",
+  "meteorjson[orjson]",
   "protobuf>=6.0,<8.0",
   "requests[socks]",
   # remove after we update to min python 3.11+
