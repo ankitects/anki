@@ -50,13 +50,13 @@ async function expectCopiesSelectedTags(page: Page): Promise<void> {
     const tagEditor = await loadTags(page);
     await page.evaluate(() => navigator.clipboard.writeText(""));
 
-    await tagButton(tagEditor, "vocab").click({ modifiers: ["Control"] });
-    await tagButton(tagEditor, "lang::french").click({ modifiers: ["Control"] });
+    await tagButton(tagEditor, "vocab").click({ modifiers: ["ControlOrMeta"] });
+    await tagButton(tagEditor, "lang::french").click({ modifiers: ["ControlOrMeta"] });
     await expect(tagButton(tagEditor, "vocab")).toHaveClass(/\bselected\b/);
     await expect(tagButton(tagEditor, "lang::french")).toHaveClass(/\bselected\b/);
     await expect(tagButton(tagEditor, "verbs")).not.toHaveClass(/\bselected\b/);
 
-    await page.keyboard.press("Control+c");
+    await page.keyboard.press("ControlOrMeta+c");
 
     await expect.poll(() => readClipboard(page)).toBe("vocab\nlang::french");
     await expect(tagEditor.locator("button.tag.selected")).toHaveCount(0);
