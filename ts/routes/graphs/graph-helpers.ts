@@ -8,6 +8,7 @@
 import type { GraphPreferences } from "@generated/anki/stats_pb";
 import type { Bin, Selection } from "d3";
 import { sum } from "d3";
+import "d3-transition";
 
 import type { PreferenceStore } from "#lib/sveltelib/preferences.js";
 
