@@ -229,6 +229,7 @@ def show(mw: aqt.AnkiQt) -> QDialog:
             "Zhanibek Rassululy",
             "Harvey Randall (hnvy)",
             "Tuncay Kaptan",
+            "Finn Fassbender",
         )
     )
 
