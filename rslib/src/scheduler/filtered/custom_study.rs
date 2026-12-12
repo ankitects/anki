@@ -130,16 +130,20 @@ impl Collection {
                 Ok(())
             }
             CustomStudyValue::ForgotDays(days) => {
-                self.create_custom_study_deck(forgot_config(deck.human_name(), days))
+                let deck_search = self.custom_study_deck_search(&deck)?;
+                self.create_custom_study_deck(forgot_config(deck_search, days))
             }
             CustomStudyValue::ReviewAheadDays(days) => {
-                self.create_custom_study_deck(ahead_config(deck.human_name(), days))
+                let deck_search = self.custom_study_deck_search(&deck)?;
+                self.create_custom_study_deck(ahead_config(deck_search, days))
             }
             CustomStudyValue::PreviewDays(days) => {
-                self.create_custom_study_deck(preview_config(deck.human_name(), days))
+                let deck_search = self.custom_study_deck_search(&deck)?;
+                self.create_custom_study_deck(preview_config(deck_search, days))
             }
             CustomStudyValue::Cram(cram) => {
-                self.create_custom_study_deck(cram_config(deck.human_name(), &cram)?)?;
+                let deck_search = self.custom_study_deck_search(&deck)?;
+                self.create_custom_study_deck(cram_config(deck_search, &cram)?)?;
                 self.set_config(
                     DeckConfigKey::CustomStudyIncludeTags
                         .for_deck(deck.id)
@@ -154,6 +158,17 @@ impl Collection {
                 )?;
                 Ok(())
             }
+        }
+    }
+
+    fn custom_study_deck_search(&self, deck: &Deck) -> Result<SearchBuilder> {
+        let name = deck.human_name();
+        if name == "filtered" && !deck.is_filtered() {
+            // `deck:filtered` is reserved for cards already in filtered decks.
+            let ids = self.storage.deck_id_with_children(deck)?;
+            Ok(SearchBuilder::from_decks(&ids))
+        } else {
+            Ok(SearchNode::from_deck_name(&name).into())
         }
     }
 
@@ -215,35 +230,35 @@ fn custom_study_config(
     }
 }
 
-fn forgot_config(deck_name: String, days: u32) -> FilteredDeck {
+fn forgot_config(deck_search: SearchBuilder, days: u32) -> FilteredDeck {
     let search = SearchNode::Rated {
         days,
         ease: RatingKind::AnswerButton(1),
     }
-    .and(SearchNode::from_deck_name(&deck_name))
+    .and(deck_search)
     .write();
     custom_study_config(false, search, FilteredSearchOrder::Random, None)
 }
 
-fn ahead_config(deck_name: String, days: u32) -> FilteredDeck {
+fn ahead_config(deck_search: SearchBuilder, days: u32) -> FilteredDeck {
     let search = SearchNode::Property {
         operator: "<=".to_string(),
         kind: PropertyKind::Due(days as i32),
     }
-    .and(SearchNode::from_deck_name(&deck_name))
+    .and(deck_search)
     .write();
     custom_study_config(true, search, FilteredSearchOrder::Due, None)
 }
 
-fn preview_config(deck_name: String, days: u32) -> FilteredDeck {
+fn preview_config(deck_search: SearchBuilder, days: u32) -> FilteredDeck {
     let search = StateKind::New
         .and_flat(SearchNode::AddedInDays(days))
-        .and_flat(SearchNode::from_deck_name(&deck_name))
+        .and_flat(deck_search)
         .write();
     custom_study_config(false, search, FilteredSearchOrder::Added, None)
 }
 
-fn cram_config(deck_name: String, cram: &Cram) -> Result<FilteredDeck> {
+fn cram_config(deck_search: SearchBuilder, cram: &Cram) -> Result<FilteredDeck> {
     let (reschedule, nodes, order) = match cram.kind() {
         CramKind::New => (
             true,
@@ -264,7 +279,7 @@ fn cram_config(deck_name: String, cram: &Cram) -> Result<FilteredDeck> {
     };
 
     let search = nodes
-        .and(SearchNode::from_deck_name(&deck_name))
+        .and(deck_search)
         .and_flat(tags_to_nodes(&cram.tags_to_include, &cram.tags_to_exclude))
         .write();
 
@@ -299,6 +314,48 @@ mod test {
     use anki_proto::scheduler::CustomStudyRequest;
 
     use super::*;
+    use crate::scheduler::answering::CardAnswer;
+    use crate::scheduler::answering::Rating;
+
+    #[test]
+    fn forgotten_cards_in_deck_named_filtered() -> Result<()> {
+        let mut col = Collection::new();
+        let parent = DeckAdder::new("filtered").add(&mut col);
+        let child = DeckAdder::new("filtered::child").add(&mut col);
+        let other = DeckAdder::new("Other").add(&mut col);
+        let mut card_ids = Vec::new();
+        for deck in [&parent, &child, &other] {
+            let card_id = CardAdder::new().deck(deck.id).add(&mut col)[0].id;
+            let states = col.get_scheduling_states(card_id)?;
+            col.answer_card(&mut CardAnswer {
+                card_id,
+                current_state: states.current,
+                new_state: states.again,
+                rating: Rating::Again,
+                answered_at: TimestampMillis::now(),
+                milliseconds_taken: 0,
+                custom_data: None,
+                from_queue: false,
+            })?;
+            card_ids.push(card_id);
+        }
+
+        col.custom_study(CustomStudyRequest {
+            deck_id: parent.id.0,
+            value: Some(Value::ForgotDays(1)),
+        })?;
+
+        let session_id = col.get_current_deck_id();
+        assert_ne!(session_id, parent.id);
+        for (card_id, original_deck_id) in card_ids[..2].iter().zip([parent.id, child.id]) {
+            let card = col.storage.get_card(*card_id)?.unwrap();
+            assert_eq!(card.deck_id, session_id);
+            assert_eq!(card.original_deck_id, original_deck_id);
+        }
+        let card = col.storage.get_card(card_ids[2])?.unwrap();
+        assert_eq!(card.deck_id, other.id);
+        Ok(())
+    }
 
     #[test]
     fn tag_remembering() -> Result<()> {
@@ -385,7 +442,8 @@ mod test {
 
     #[test]
     fn sql_grouping() -> Result<()> {
-        let mut deck = preview_config("d".into(), 1);
+        let deck_search = SearchBuilder::from(SearchNode::from_deck_name("d"));
+        let mut deck = preview_config(deck_search.clone(), 1);
         assert_eq!(&deck.search_terms[0].search, "is:new added:1 deck:d");
 
         let cram = Cram {
@@ -393,7 +451,7 @@ mod test {
             tags_to_exclude: vec!["3".into(), "4".into()],
             ..Default::default()
         };
-        deck = cram_config("d".into(), &cram)?;
+        deck = cram_config(deck_search, &cram)?;
         assert_eq!(
             &deck.search_terms[0].search,
             "is:due deck:d (tag:1 OR tag:2) (-tag:3 -tag:4)"
