@@ -5,6 +5,27 @@
         "path": "node_modules/@bufbuild/protobuf",
         "licenseFile": "node_modules/@bufbuild/protobuf/README.md"
     },
+    "@emnapi/core@2.0.0-beta.2": {
+        "licenses": "MIT",
+        "repository": "https://github.com/toyobayashi/emnapi",
+        "publisher": "toyobayashi",
+        "path": "node_modules/@emnapi/core",
+        "licenseFile": "node_modules/@emnapi/core/LICENSE"
+    },
+    "@emnapi/runtime@2.0.0-beta.2": {
+        "licenses": "MIT",
+        "repository": "https://github.com/toyobayashi/emnapi",
+        "publisher": "toyobayashi",
+        "path": "node_modules/@emnapi/runtime",
+        "licenseFile": "node_modules/@emnapi/runtime/LICENSE"
+    },
+    "@emnapi/wasi-threads@2.2.0": {
+        "licenses": "MIT",
+        "repository": "https://github.com/toyobayashi/emnapi",
+        "publisher": "toyobayashi",
+        "path": "node_modules/@emnapi/wasi-threads",
+        "licenseFile": "node_modules/@emnapi/wasi-threads/LICENSE"
+    },
     "@floating-ui/core@1.8.0": {
         "licenses": "MIT",
         "repository": "https://github.com/floating-ui/floating-ui",
@@ -41,6 +62,13 @@
         "path": "node_modules/@mdi/svg",
         "licenseFile": "node_modules/@mdi/svg/LICENSE"
     },
+    "@napi-rs/wasm-runtime@1.2.6": {
+        "licenses": "MIT",
+        "repository": "https://github.com/napi-rs/napi-rs",
+        "publisher": "LongYinan",
+        "path": "node_modules/@napi-rs/wasm-runtime",
+        "licenseFile": "node_modules/@napi-rs/wasm-runtime/README.md"
+    },
     "@popperjs/core@2.11.8": {
         "licenses": "MIT",
         "repository": "https://github.com/popperjs/popper-core",
@@ -49,6 +77,12 @@
         "path": "node_modules/@popperjs/core",
         "licenseFile": "node_modules/@popperjs/core/LICENSE.md"
     },
+    "@rolldown/binding-wasm32-wasi@1.2.16": {
+        "licenses": "MIT",
+        "repository": "https://github.com/rolldown/rolldown",
+        "path": "node_modules/@rolldown/binding-wasm32-wasi",
+        "licenseFile": "node_modules/@rolldown/binding-wasm32-wasi/README.md"
+    },
     "@tootallnate/once@2.0.1": {
         "licenses": "MIT",
         "repository": "https://github.com/TooTallNate/once",
@@ -56,6 +90,13 @@
         "email": "nathan@tootallnate.net",
         "path": "node_modules/@tootallnate/once",
         "licenseFile": "node_modules/@tootallnate/once/LICENSE"
+    },
+    "@tybys/wasm-util@0.10.5": {
+        "licenses": "MIT",
+        "repository": "https://github.com/toyobayashi/wasm-util",
+        "publisher": "toyobayashi",
+        "path": "node_modules/@tybys/wasm-util",
+        "licenseFile": "node_modules/@tybys/wasm-util/LICENSE"
     },
     "abab@2.0.6": {
         "licenses": "BSD-3-Clause",
@@ -944,6 +985,13 @@
         "email": "npm@smayr.name",
         "path": "node_modules/tr46",
         "licenseFile": "node_modules/tr46/LICENSE.md"
+    },
+    "tslib@2.9.1": {
+        "licenses": "0BSD",
+        "repository": "https://github.com/Microsoft/tslib",
+        "publisher": "Microsoft Corp.",
+        "path": "node_modules/@tybys/wasm-util/node_modules/tslib",
+        "licenseFile": "node_modules/@tybys/wasm-util/node_modules/tslib/LICENSE.txt"
     },
     "universalify@0.2.0": {
         "licenses": "MIT",
