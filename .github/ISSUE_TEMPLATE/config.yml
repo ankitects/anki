@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-    - name: Bug Reports
+    - name: Bug Reports (Anki users)
       url: https://forums.ankiweb.net
-      about: This issue tracker is for developers. Please report any bugs you encounter over on the user forum, and they will be triaged there.
+      about: Using Anki and ran into a bug? Please report it on the user forum, where it will be triaged. Developers and contributors with a reproducible problem can use "Problem report" above.
 
     - name: Questions/Support
       url: https://forums.ankiweb.net
