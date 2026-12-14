@@ -10,7 +10,7 @@ import aqt.main
 from anki.collection import Collection
 from anki.decks import DeckId
 from aqt.operations import QueryOp
-from aqt.qt import *
+from aqt.qt import QDialog, QVBoxLayout
 from aqt.utils import disable_help_button, restoreGeom, saveGeom, tr
 from aqt.webview import AnkiWebView, AnkiWebViewKind
 
