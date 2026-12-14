@@ -78,7 +78,8 @@
         "bootstrap": "^5.3.8",
         "bootstrap-icons": "^1.13.1",
         "codemirror": "^5.63.1",
-        "d3": "^7.0.0",
+        "d3": "^7.9.2",
+        "d3-transition": "^3.0.2",
         "fabric": "^5.3.0",
         "hammerjs": "^2.0.8",
         "intl-pluralrules": "^2.0.0",
@@ -92,7 +93,7 @@
     "resolutions": {
         "canvas": "npm:empty-npm-package@1.0.0",
         "devalue": "^5.9.4",
-        "tar": "^7.5.21",
+        "tar": "^8.0.2",
         "js-yaml": "^4.3.2",
         "glob": "^10.5.0"
     },
