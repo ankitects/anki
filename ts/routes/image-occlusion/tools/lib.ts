@@ -173,7 +173,7 @@ export const moveShapeToCanvasBoundaries = (canvas: fabric.Canvas, boundingBox: 
             return;
         }
         if (activeObject instanceof fabric.ActiveSelection) {
-            saveNeededStore.set(true);
+            setShapePosition(boundingBox, activeObject);
             return;
         }
         if (activeObject.type === "rect") {
