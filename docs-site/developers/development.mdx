@@ -210,6 +210,28 @@ in the collection2.log file will also be printed on stdout.
 
 If ANKI_PROFILE_CODE is set, Python profiling data will be written on exit.
 
+The internal HTTP server that serves Anki's web pages binds to `127.0.0.1` by
+default, so it is only reachable from the same machine. Setting
+`ANKI_API_HOST=0.0.0.0` makes it listen on all network interfaces instead.
+That lets you open the SvelteKit pages from another device on the same
+network, which is handy when checking how a page looks on a phone or tablet:
+
+```
+ANKI_API_HOST=0.0.0.0 ./run
+```
+
+The pages are then reachable at `http://<this machine's IP>:40000/_anki/pages/`
+(40000 is the port `./run` sets through `ANKI_API_PORT`; set that variable too
+if you need a different port).
+
+<Warning>
+  With `ANKI_API_HOST=0.0.0.0`, requests from other devices are treated as
+  having full access to Anki's internal API, with no API key required. Anyone
+  who can reach the port can call that API, so only use this on a network you
+  trust, preferably with a test profile, and stop Anki or unset the variable
+  when you are done. Do not leave it running on a public or shared network.
+</Warning>
+
 ## Installer
 
 Run `tools/build-installer` to build the installer.
