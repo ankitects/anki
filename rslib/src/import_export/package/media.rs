@@ -12,7 +12,6 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 
-use anki_io::atomic_rename;
 use anki_io::filename_is_safe;
 use anki_io::new_tempfile_in;
 use anki_io::read_dir_files;
@@ -21,12 +20,17 @@ use anki_io::FileOp;
 use prost::Message;
 use sha1::Digest;
 use sha1::Sha1;
+use tempfile::TempPath;
 use zip::read::ZipFile;
 use zip::result::ZipError;
 use zip::ZipArchive;
-use zstd::stream::copy_decode;
 use zstd::stream::raw::Encoder as RawEncoder;
 
+use super::limits::copy_limited;
+use super::limits::has_more;
+use super::limits::too_large;
+use super::limits::DecodeBudget;
+use super::limits::DecodeLimits;
 use super::meta::MetaExt;
 use super::MediaEntries;
 use super::MediaEntry;
@@ -46,6 +50,8 @@ pub(super) struct SafeMediaEntry {
     pub(super) size: u32,
     pub(super) sha1: Option<Sha1Hash>,
     pub(super) index: usize,
+    /// Cached result of [Self::declared_size].
+    declared_size: Option<Option<u64>>,
 }
 
 pub(super) fn new_media_entry(
@@ -71,6 +77,7 @@ impl SafeMediaEntry {
                     size: entry.size,
                     sha1: Some(sha1),
                     index,
+                    declared_size: None,
                 });
             }
         }
@@ -90,6 +97,7 @@ impl SafeMediaEntry {
             size: 0,
             sha1: None,
             index: zip_filename,
+            declared_size: None,
         })
     }
 
@@ -119,27 +127,58 @@ impl SafeMediaEntry {
         fs::metadata(other_path).is_ok_and(|metadata| metadata.len() == self.size as u64)
     }
 
-    /// Copy the archived file to the target folder, setting its hash if
-    /// necessary.
-    pub(super) fn copy_and_ensure_sha1_set(
+    /// The decoded size the package claims for this file, if known. Legacy
+    /// packages store media uncompressed, so the ZIP header's size applies;
+    /// newer ones record it in the media list, where 0 means unknown. The
+    /// result is cached, so `size` must not change after the first call.
+    pub(super) fn declared_size(
         &mut self,
         archive: &mut ZipArchive<File>,
+        meta: &Meta,
+    ) -> Result<Option<u64>> {
+        if let Some(cached) = self.declared_size {
+            return Ok(cached);
+        }
+        let declared = if meta.is_legacy() {
+            Some(self.fetch_file(archive)?.size())
+        } else {
+            (self.size > 0).then_some(self.size as u64)
+        };
+        self.declared_size = Some(declared);
+        Ok(declared)
+    }
+
+    /// Decode the archived file into a temporary file in the target folder,
+    /// setting its hash if necessary. Fails if it decodes to more than its
+    /// declared size or the remaining budget. The caller moves the file into
+    /// place with [persist_staged_file] once all files have been staged.
+    pub(super) fn stage(
+        &mut self,
+        archive: &mut ZipArchive<File>,
+        meta: &Meta,
         target_folder: &Path,
         copier: &mut MediaCopier,
-        compressed: bool,
-    ) -> Result<()> {
+        budget: &mut DecodeBudget,
+    ) -> Result<TempPath> {
+        let limit = budget.limit_for(self.declared_size(archive, meta)?);
         let mut file = self.fetch_file(archive)?;
         let mut tempfile = new_tempfile_in(target_folder)?;
-        if compressed {
-            copy_decode(&mut file, &mut tempfile)?
+        let written = if meta.zstd_compressed() {
+            copy_limited(&mut file, &mut tempfile, true, limit)?
         } else {
-            let (_, sha1) = copier.copy(&mut file, &mut tempfile)?;
+            let (size, sha1) = copier.copy(&mut (&mut file).take(limit), &mut tempfile)?;
             self.sha1 = Some(sha1);
+            (!has_more(&mut file)?).then_some(size as u64)
         }
-        atomic_rename(tempfile, &self.file_path(target_folder), false)?;
-
-        Ok(())
+        .ok_or_else(too_large)?;
+        budget.consume(written);
+        Ok(tempfile.into_temp_path())
     }
+}
+
+pub(super) fn persist_staged_file(staged: TempPath, target: &Path) -> Result<()> {
+    staged.persist(target)?;
+    Ok(())
 }
 
 pub(super) fn extract_media_entries(
@@ -175,11 +214,13 @@ fn get_media_list_data(archive: &mut ZipArchive<File>, meta: &Meta) -> Result<Ve
         err => err.or_import_error()?,
     };
     let mut buf = Vec::new();
-    if meta.zstd_compressed() {
-        copy_decode(file, &mut buf)?;
-    } else {
-        io::copy(&mut file, &mut buf)?;
-    }
+    copy_limited(
+        &mut file,
+        &mut buf,
+        meta.zstd_compressed(),
+        DecodeLimits::current().media_list,
+    )?
+    .ok_or_else(too_large)?;
     Ok(buf)
 }
 

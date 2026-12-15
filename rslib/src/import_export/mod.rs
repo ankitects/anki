@@ -70,12 +70,13 @@ pub enum ImportError {
     /// Two notetypes could not be merged because one was a regular one and the
     /// other one a cloze notetype.
     NotetypeKindMergeConflict,
+    /// The package decodes to far more data than its size suggests.
+    TooLarge,
 }
 
 impl ImportError {
     pub(crate) fn message(&self, tr: &I18n) -> String {
         match self {
-            ImportError::Corrupt => tr.importing_the_provided_file_is_not_a(),
             ImportError::TooNew => tr.errors_collection_too_new(),
             ImportError::MediaImportFailed { info } => {
                 tr.importing_failed_to_import_media_file(info)
@@ -84,6 +85,10 @@ impl ImportError {
             ImportError::EmptyFile => tr.importing_file_empty(),
             ImportError::NotetypeKindMergeConflict => {
                 tr.importing_cannot_merge_notetypes_of_different_kinds()
+            }
+            // Reuses the generic "invalid file" message to avoid a new string.
+            ImportError::Corrupt | ImportError::TooLarge => {
+                tr.importing_the_provided_file_is_not_a()
             }
         }
         .into()

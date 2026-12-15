@@ -19,6 +19,8 @@ use rusqlite::OptionalExtension;
 use tempfile::NamedTempFile;
 use zip::ZipArchive;
 
+use super::super::limits::too_large;
+use super::super::limits::DecodeBudget;
 use super::super::meta::MetaExt;
 use crate::collection::CollectionBuilder;
 use crate::config::ConfigKey;
@@ -45,6 +47,7 @@ struct Context<'a> {
     media_manager: MediaManager,
     archive: ZipArchive<File>,
     meta: Meta,
+    budget: DecodeBudget,
     data: ExchangeData,
     usn: Usn,
     progress: ThrottlingProgressHandler<ImportProgress>,
@@ -57,6 +60,7 @@ impl Collection {
         options: ImportAnkiPackageOptions,
     ) -> Result<OpOutput<NoteLog>> {
         let file = open_file(path)?;
+        let package_len = file.metadata()?.len();
         let archive = ZipArchive::new(file).or_import_error()?;
         let progress = self.new_progress_handler();
 
@@ -66,7 +70,7 @@ impl Collection {
             col.set_config(BoolKey::WithDeckConfigs, &options.with_deck_configs)?;
             col.set_config(ConfigKey::UpdateNotes, &options.update_notes())?;
             col.set_config(ConfigKey::UpdateNotetypes, &options.update_notetypes())?;
-            let mut ctx = Context::new(archive, col, options, progress)?;
+            let mut ctx = Context::new(archive, package_len, col, options, progress)?;
             ctx.import()
         })
     }
@@ -75,15 +79,18 @@ impl Collection {
 impl<'a> Context<'a> {
     fn new(
         mut archive: ZipArchive<File>,
+        package_len: u64,
         target_col: &'a mut Collection,
         options: ImportAnkiPackageOptions,
         mut progress: ThrottlingProgressHandler<ImportProgress>,
     ) -> Result<Self> {
         let media_manager = target_col.media()?;
         let meta = Meta::from_archive(&mut archive)?;
+        let mut budget = DecodeBudget::for_package_len(package_len);
         let data = ExchangeData::gather_from_archive(
             &mut archive,
             &meta,
+            &mut budget,
             SearchNode::WholeCollection,
             &mut progress,
             options.with_scheduling,
@@ -98,6 +105,7 @@ impl<'a> Context<'a> {
             media_manager,
             archive,
             meta,
+            budget,
             data,
             usn,
             progress,
@@ -129,12 +137,13 @@ impl ExchangeData {
     fn gather_from_archive(
         archive: &mut ZipArchive<File>,
         meta: &Meta,
+        budget: &mut DecodeBudget,
         search: impl TryIntoSearch,
         progress: &mut ThrottlingProgressHandler<ImportProgress>,
         with_scheduling: bool,
         with_deck_configs: bool,
     ) -> Result<Self> {
-        let tempfile = collection_to_tempfile(meta, archive)?;
+        let tempfile = collection_to_tempfile(meta, archive, budget)?;
         let mut col = CollectionBuilder::new(tempfile.path()).build()?;
         col.maybe_fix_invalid_ids()?;
         col.maybe_upgrade_scheduler()?;
@@ -147,17 +156,27 @@ impl ExchangeData {
     }
 }
 
-fn collection_to_tempfile(meta: &Meta, archive: &mut ZipArchive<File>) -> Result<NamedTempFile> {
+fn collection_to_tempfile(
+    meta: &Meta,
+    archive: &mut ZipArchive<File>,
+    budget: &mut DecodeBudget,
+) -> Result<NamedTempFile> {
     let mut zip_file = archive
         .by_name(meta.collection_filename())
         .or_import_error()?;
     let filename = PathBuf::from(zip_file.name().or_import_error()?.as_ref());
+    // Legacy packages store the collection uncompressed, so the ZIP header's
+    // size is its real size.
+    let declared = meta.is_legacy().then(|| zip_file.size());
     let mut tempfile = new_tempfile()?;
-    meta.copy(&mut zip_file, &mut tempfile)
+    let written = meta
+        .copy(&mut zip_file, &mut tempfile, budget.limit_for(declared))
         .with_context(|_| FileIoSnafu {
             path: tempfile.path(),
             op: FileOp::copy(filename),
-        })?;
+        })?
+        .ok_or_else(too_large)?;
+    budget.consume(written);
 
     Ok(tempfile)
 }

@@ -9,9 +9,9 @@ use anki_io::FileIoSnafu;
 use anki_io::FileOp;
 use zip::ZipArchive;
 
-use super::super::super::meta::MetaExt;
 use super::Context;
 use crate::import_export::package::media::extract_media_entries;
+use crate::import_export::package::media::persist_staged_file;
 use crate::import_export::package::media::MediaCopier;
 use crate::import_export::package::media::SafeMediaEntry;
 use crate::import_export::ImportProgress;
@@ -53,18 +53,36 @@ impl Context<'_> {
         )
     }
 
+    /// Decodes all used media into temporary files first, and only moves them
+    /// into the media folder once all of them were decoded within the limits,
+    /// so a rejected package leaves the media folder untouched.
     pub(super) fn copy_media(&mut self, media_map: &mut MediaUseMap) -> Result<()> {
+        let media_folder = &self.target_col.media_folder;
+        let mut declared_total = 0u64;
+        for entry in media_map.used_entries() {
+            let declared = entry.declared_size(&mut self.archive, &self.meta)?;
+            declared_total = declared_total.saturating_add(declared.unwrap_or_default());
+        }
+        self.budget.ensure_declared_fits(declared_total)?;
+
         let mut incrementor = self.progress.incrementor(ImportProgress::Media);
         let mut copier = MediaCopier::new(false);
+        let mut staged = Vec::new();
+        for entry in media_map.used_entries() {
+            incrementor.increment()?;
+            let file = entry.stage(
+                &mut self.archive,
+                &self.meta,
+                media_folder,
+                &mut copier,
+                &mut self.budget,
+            )?;
+            staged.push((file, entry));
+        }
+
         self.media_manager.transact(|_db| {
-            for entry in media_map.used_entries() {
-                incrementor.increment()?;
-                entry.copy_and_ensure_sha1_set(
-                    &mut self.archive,
-                    &self.target_col.media_folder,
-                    &mut copier,
-                    self.meta.zstd_compressed(),
-                )?;
+            for (file, entry) in staged {
+                persist_staged_file(file, &entry.file_path(media_folder))?;
                 self.media_manager
                     .add_entry(&entry.name, entry.sha1.unwrap())?;
             }

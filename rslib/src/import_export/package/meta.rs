@@ -9,8 +9,10 @@ pub(super) use anki_proto::import_export::package_metadata::Version;
 pub(super) use anki_proto::import_export::PackageMetadata as Meta;
 use prost::Message;
 use zip::ZipArchive;
-use zstd::stream::copy_decode;
 
+use super::limits::copy_limited;
+use super::limits::too_large;
+use super::limits::DecodeLimits;
 use crate::import_export::ImportError;
 use crate::prelude::*;
 use crate::storage::SchemaVersion;
@@ -50,7 +52,12 @@ pub(in crate::import_export) trait MetaExt: Sized {
     fn zstd_compressed(&self) -> bool;
     fn media_list_is_hashmap(&self) -> bool;
     fn is_legacy(&self) -> bool;
-    fn copy(&self, reader: &mut impl Read, writer: &mut impl io::Write) -> io::Result<()>;
+    fn copy(
+        &self,
+        reader: &mut impl Read,
+        writer: &mut impl io::Write,
+        limit: u64,
+    ) -> io::Result<Option<u64>>;
 }
 
 impl MetaExt for Meta {
@@ -69,11 +76,17 @@ impl MetaExt for Meta {
     /// Extracts meta data from an archive and checks if its version is
     /// supported.
     fn from_archive(archive: &mut ZipArchive<File>) -> Result<Self> {
-        let meta_bytes = archive.by_name("meta").ok().and_then(|mut meta_file| {
-            let mut buf = vec![];
-            meta_file.read_to_end(&mut buf).ok()?;
-            Some(buf)
-        });
+        let meta_bytes = match archive.by_name("meta") {
+            Ok(meta_file) => {
+                let mut buf = vec![];
+                match copy_limited(meta_file, &mut buf, false, DecodeLimits::current().meta) {
+                    Ok(Some(_)) => Some(buf),
+                    Ok(None) => return Err(too_large()),
+                    Err(_) => None,
+                }
+            }
+            Err(_) => None,
+        };
         let meta = if let Some(bytes) = meta_bytes {
             let meta: Meta = Message::decode(&*bytes)?;
             if meta.version() == Version::Unknown {
@@ -116,11 +129,14 @@ impl MetaExt for Meta {
         matches!(self.version(), Version::Legacy1 | Version::Legacy2)
     }
 
-    fn copy(&self, reader: &mut impl Read, writer: &mut impl io::Write) -> io::Result<()> {
-        if self.zstd_compressed() {
-            copy_decode(reader, writer)
-        } else {
-            io::copy(reader, writer).map(|_| ())
-        }
+    /// Copies at most `limit` decoded bytes. Returns the number of bytes
+    /// written, or `None` if the data does not fit in `limit`.
+    fn copy(
+        &self,
+        reader: &mut impl Read,
+        writer: &mut impl io::Write,
+        limit: u64,
+    ) -> io::Result<Option<u64>> {
+        copy_limited(reader, writer, self.zstd_compressed(), limit)
     }
 }
