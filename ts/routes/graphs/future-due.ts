@@ -13,7 +13,7 @@ import type { Bin } from "d3";
 import { bin, extent, interpolateGreens, scaleLinear, scaleSequential, sum } from "d3";
 
 import type { SearchDispatch, TableDatum } from "./graph-helpers";
-import { getNumericMapBinValue, GraphRange, numericMap } from "./graph-helpers";
+import { binThresholds, getNumericMapBinValue, GraphRange, numericMap } from "./graph-helpers";
 import type { HistogramData } from "./histogram-graph";
 
 export interface GraphData {
@@ -94,13 +94,16 @@ export function buildHistogram(
     // cap bars to available range
     const desiredBars = Math.min(70, xMax! - xMin!);
 
-    const x = scaleLinear().domain([xMin!, xMax!]);
+    // when every card is due on the same day, its bar still needs a width
+    const x = scaleLinear().domain([xMin!, xMax === xMin ? xMin! + 1 : xMax!]);
+    // the widened domain must not pull in cards due after the range
+    const inRange = [...data.entries()].filter(([day]) => day <= xMax!);
     const bins = bin()
         .value((m) => {
             return m[0];
         })
         .domain(x.domain() as any)
-        .thresholds(x.ticks(desiredBars))(data.entries() as any);
+        .thresholds(binThresholds(x, desiredBars))(inRange as any);
 
     // empty graph?
     if (!sum(bins, (bin) => bin.length)) {
