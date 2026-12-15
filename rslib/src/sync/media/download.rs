@@ -12,6 +12,7 @@ use serde::Serialize;
 use crate::error;
 use crate::error::AnkiError;
 use crate::error::SyncErrorKind;
+use crate::error::ZipResultExt;
 use crate::media::files::add_file_from_ankiweb;
 use crate::media::files::AddedFile;
 
@@ -25,15 +26,15 @@ pub(crate) fn extract_into_media_folder(
     zip: Vec<u8>,
 ) -> error::Result<Vec<AddedFile>> {
     let reader = io::Cursor::new(zip);
-    let mut zip = zip::ZipArchive::new(reader)?;
+    let mut zip = zip::ZipArchive::new(reader).or_sync_error()?;
 
-    let meta_file = zip.by_name("_meta")?;
+    let meta_file = zip.by_name("_meta").or_sync_error()?;
     let fmap: HashMap<String, String> = serde_json::from_reader(meta_file)?;
     let mut output = Vec::with_capacity(fmap.len());
 
     for i in 0..zip.len() {
-        let mut file = zip.by_index(i)?;
-        let name = file.name()?;
+        let mut file = zip.by_index(i).or_sync_error()?;
+        let name = file.name().or_sync_error()?;
         if name == "_meta" {
             continue;
         }
