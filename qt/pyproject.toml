@@ -62,7 +62,7 @@ qt610 = [
 ]
 
 [tool.uv]
-cache-keys = [{ file = "pyproject.toml" }, { file = "hatch_build.py" }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "hatch_build.py" }, { file = "../.version" }]
 conflicts = [
   [
     { extra = "qt" },
