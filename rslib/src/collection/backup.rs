@@ -156,9 +156,9 @@ fn thin_backups<P: AsRef<Path>>(backup_folder: P, limits: BackupLimits) -> Resul
 
 /// Remove files left by backups that never finished, for example because Anki
 /// was killed while writing one. They do not parse as backups, so the thinning
-/// in `thin_backups` would otherwise keep them, each the size of the collection.
-/// Failures are logged rather than returned, as they must not fail the backup
-/// that has just been written.
+/// in `thin_backups` would otherwise keep them, each the size of the
+/// collection. Failures are logged rather than returned, as they must not fail
+/// the backup that has just been written.
 fn remove_stale_partial_backups(backup_folder: &Path, now: SystemTime) {
     let Ok(entries) = read_dir(backup_folder) else {
         return;
