@@ -2,6 +2,7 @@
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 use std::borrow::Cow;
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fs;
@@ -18,6 +19,7 @@ use unicase::UniCase;
 
 use crate::error::DbErrorKind;
 use crate::latex::extract_latex_expanding_clozes;
+use crate::media::files::add_hash_suffix_to_file_stem;
 use crate::media::files::data_for_file;
 use crate::media::files::filename_if_normalized;
 use crate::media::files::normalize_nfc_filename;
@@ -255,7 +257,8 @@ impl MediaChecker<'_> {
     /// - Gathers a list of all files
     fn check_media_folder(&mut self) -> Result<MediaFolderCheck> {
         let mut out = MediaFolderCheck::default();
-        let mut case_insensitive_fnames = HashSet::<UniCase<String>>::new();
+        // case-insensitive name -> name of the file that was kept
+        let mut kept_fnames = HashMap::<UniCase<String>, String>::new();
         let mut files_sorted = vec![];
 
         for dentry in self.media.media_folder.read_dir()? {
@@ -299,7 +302,8 @@ impl MediaChecker<'_> {
             self.increment_progress()?;
 
             if let Some(norm_name) = filename_if_normalized(&disk_fname) {
-                if case_insensitive_fnames.insert(UniCase::new(disk_fname.clone())) {
+                if let Entry::Vacant(entry) = kept_fnames.entry(UniCase::new(disk_fname.clone())) {
+                    entry.insert(disk_fname.clone());
                     out.files.push(norm_name.into_owned());
                     continue;
                 }
@@ -309,7 +313,21 @@ impl MediaChecker<'_> {
             match data_for_file(&self.media.media_folder, &disk_fname)? {
                 Some(data) => {
                     let lowercased_fname = disk_fname.to_lowercase();
-                    let norm_name = self.normalize_file(&disk_fname, &lowercased_fname, data)?;
+                    let desired_fname = match kept_fnames
+                        .get(&UniCase::new(lowercased_fname.clone()))
+                    {
+                        // lowercasing can't resolve the clash if the names only match after
+                        // case folding (e.g. ß and ss), or if this one is already lowercase
+                        // (e.g. ß next to a kept ẞ), so add a hash
+                        Some(kept)
+                            if kept.to_lowercase() != lowercased_fname
+                                || disk_fname == lowercased_fname =>
+                        {
+                            add_hash_suffix_to_file_stem(&lowercased_fname, &sha1_of_data(&data))
+                        }
+                        _ => lowercased_fname,
+                    };
+                    let norm_name = self.normalize_file(&disk_fname, &desired_fname, data)?;
                     out.renamed
                         .insert(disk_fname.to_string(), norm_name.to_string());
                     out.files.push(norm_name.into_owned());
@@ -1035,6 +1053,85 @@ Unused: unused.jpg
             // file is already on a case-insensitive fs
             assert_eq!(field, &field_content(fname, fname1, fname2));
         }
+
+        Ok(())
+    }
+
+    #[test]
+    fn media_check_adds_hash_suffix_when_lowercasing_does_not_resolve_clash() -> Result<()> {
+        // unicase folds ß and ẞ to ss, so all dupes clash with the kept file, but
+        // lowercasing them gives a name that still clashes
+        for (kept, dupe, renamed_stem) in [
+            ("straße.ogg", "strasse.ogg", "strasse"),
+            ("straße.ogg", "STRASSE.ogg", "strasse"),
+            // already lowercase, and equal to the kept file's lowercased name
+            ("straẞe.ogg", "straße.ogg", "straße"),
+        ] {
+            let renamed = format!("{renamed_stem}-da4b9237bacccdf19c0760cab7aec4a8359010b0.ogg");
+            let (_dir, mgr, mut col) = common_setup()?;
+            let note = NoteAdder::basic(&mut col)
+                .fields(&["a", &format!("[sound:{kept}] [sound:{dupe}]")])
+                .add(&mut col);
+            write_file(mgr.media_folder.join(kept), "1")?;
+            write_file(mgr.media_folder.join(dupe), "2")?;
+            if files_in_dir(&mgr.media_folder).len() < 2 {
+                // the filesystem folds the names itself, so they can't clash in Anki
+                continue;
+            }
+
+            let output = col.media_checker()?.check()?;
+
+            assert_eq!(
+                output.renamed,
+                [(dupe.to_string(), renamed.clone())].into(),
+                "{dupe}"
+            );
+            assert_eq!(read_to_string(mgr.media_folder.join(kept))?, "1", "{dupe}");
+            assert_eq!(
+                read_to_string(mgr.media_folder.join(&renamed))?,
+                "2",
+                "{dupe}"
+            );
+            assert_eq!(
+                files_in_dir(&mgr.media_folder),
+                [renamed.as_str(), kept],
+                "{dupe}"
+            );
+            let note = col.storage.get_note(note.id)?.unwrap();
+            assert_eq!(
+                note.fields()[1],
+                format!("[sound:{kept}] [sound:{renamed}]"),
+                "{dupe}"
+            );
+            // a single check is enough: running it again renames nothing
+            let output = col.media_checker()?.check()?;
+            assert!(output.renamed.is_empty(), "{dupe}: {:?}", output.renamed);
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn media_check_merges_identical_files_when_kept_name_has_uppercase() -> Result<()> {
+        let (_dir, mgr, mut col) = common_setup()?;
+        if !anki_io::is_case_sensitive(&mgr.media_folder) {
+            // both names refer to the same file, so there is nothing to merge
+            return Ok(());
+        }
+        let note = NoteAdder::basic(&mut col)
+            .fields(&["a", "[sound:Foo.jpg] [sound:FOO.jpg]"])
+            .add(&mut col);
+        write_file(mgr.media_folder.join("Foo.jpg"), "1")?;
+        write_file(mgr.media_folder.join("FOO.jpg"), "1")?;
+
+        // the first check lowercases one name, the second one merges the files
+        col.media_checker()?.check()?;
+        col.media_checker()?.check()?;
+
+        assert_eq!(files_in_dir(&mgr.media_folder), ["foo.jpg"]);
+        assert_eq!(read_to_string(mgr.media_folder.join("foo.jpg"))?, "1");
+        let note = col.storage.get_note(note.id)?.unwrap();
+        assert_eq!(note.fields()[1], "[sound:foo.jpg] [sound:foo.jpg]");
 
         Ok(())
     }
