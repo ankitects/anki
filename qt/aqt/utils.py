@@ -287,6 +287,17 @@ def showCritical(
     return showInfo(text, parent, help, "critical", title=title, textFormat=textFormat)
 
 
+def _set_text_format(mb: QMessageBox, text_format: TextFormat | None = None) -> None:
+    if text_format == "plain":
+        mb.setTextFormat(Qt.TextFormat.PlainText)
+    elif text_format == "rich":
+        mb.setTextFormat(Qt.TextFormat.RichText)
+    elif text_format == "markdown":
+        mb.setTextFormat(Qt.TextFormat.MarkdownText)
+    elif text_format is not None:
+        raise Exception("unexpected textFormat type")
+
+
 def showInfo(
     text: str,
     parent: QWidget | None = None,
@@ -309,14 +320,7 @@ def showInfo(
     else:
         icon = QMessageBox.Icon.Information
     mb = QMessageBox(parent_widget)
-    if textFormat == "plain":
-        mb.setTextFormat(Qt.TextFormat.PlainText)
-    elif textFormat == "rich":
-        mb.setTextFormat(Qt.TextFormat.RichText)
-    elif textFormat == "markdown":
-        mb.setTextFormat(Qt.TextFormat.MarkdownText)
-    elif textFormat is not None:
-        raise Exception("unexpected textFormat type")
+    _set_text_format(mb, textFormat)
     mb.setText(text)
     mb.setIcon(icon)
     mb.setWindowTitle(title)
@@ -416,12 +420,29 @@ def askUser(
     defaultno: bool = False,
     msgfunc: Callable | None = None,
     title: str = "Anki",
+    textFormat: TextFormat | None = None,
 ) -> bool:
-    "Show a yes/no question. Return true if yes."
+    """
+    Show a yes/no question. Return true if yes.
+    `textFormat` is only respected if `msgfunc` is None.
+    """
     if not parent:
         parent = aqt.mw.app.activeWindow()
     if not msgfunc:
-        msgfunc = QMessageBox.question
+
+        def default_msgfunc(
+            parent: QWidget | None,
+            title: str,
+            text: str,
+            buttons: QMessageBox.StandardButton,
+            default: QMessageBox.StandardButton,
+        ) -> int:
+            mb = QMessageBox(QMessageBox.Icon.Question, title, text, buttons, parent)
+            mb.setDefaultButton(default)
+            _set_text_format(mb, textFormat)
+            return mb.exec()
+
+        msgfunc = default_msgfunc
     sb = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
     if help:
         sb |= QMessageBox.StandardButton.Help
