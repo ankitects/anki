@@ -994,7 +994,7 @@ mod test {
             .fields(&["baz", "bar", "foo"])
             .add(&mut src);
 
-        // importing again with merge disabled will fail for the exisitng note,
+        // importing again with merge disabled will fail for the existing note,
         // but the new one will be added with an extra notetype
         assert_eq!(dst.storage.get_all_notetype_names().unwrap().len(), 7);
         src.export_apkg(&path, ExportAnkiPackageOptions::default(), "", None)?;
@@ -1046,7 +1046,7 @@ mod test {
         col.add_notetype_inner(&mut existing_notetype, Usn(0), true)
             .unwrap();
         // incoming conflicts with existing note, e.g. because it was remapped during a
-        // previous import (which wasn't recording the origninal id of the notetype yet)
+        // previous import (which wasn't recording the original id of the notetype yet)
         let mut note = NoteAdder::new(&existing_notetype)
             .fields(&["front", "back", "new existing"])
             .add(&mut col);
