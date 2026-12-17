@@ -17,7 +17,7 @@ def page() -> AnkiWebPage:
     return page
 
 
-def test_alert_renders_plaintext(mocker: MockerFixture, mw, page: AnkiWebPage) -> None:
+def test_alert_renders_plaintext(mocker: MockerFixture, page: AnkiWebPage) -> None:
     mocker.patch.object(QMessageBox, "exec")
     show_info = mocker.patch("aqt.webview.showInfo")
     AnkiWebPage.javaScriptAlert(page, None, "foobar")
@@ -25,9 +25,7 @@ def test_alert_renders_plaintext(mocker: MockerFixture, mw, page: AnkiWebPage) -
     show_info.assert_called_with("foobar", textFormat="plain")
 
 
-def test_confirm_renders_plaintext(
-    mocker: MockerFixture, mw, page: AnkiWebPage
-) -> None:
+def test_confirm_renders_plaintext(mocker: MockerFixture, page: AnkiWebPage) -> None:
     mocker.patch.object(QMessageBox, "exec")
     ask_user = mocker.patch("aqt.webview.askUser")
     AnkiWebPage.javaScriptConfirm(page, None, "foobar")
