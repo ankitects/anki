@@ -53,16 +53,14 @@ impl Collection {
         repl: &str,
         field_name: Option<String>,
     ) -> Result<OpOutput<usize>> {
-        self.transact(Op::FindAndReplace, |col| {
-            let norm = col.get_config_bool(BoolKey::NormalizeNoteText);
-            let search = if norm {
-                normalize_to_nfc(search_re)
-            } else {
-                search_re.into()
-            };
-            let ctx = FindReplaceContext::new(nids, &search, repl, field_name)?;
-            col.find_and_replace_inner(ctx)
-        })
+        let norm = self.get_config_bool(BoolKey::NormalizeNoteText);
+        let search = if norm {
+            normalize_to_nfc(search_re)
+        } else {
+            search_re.into()
+        };
+        let ctx = FindReplaceContext::new(nids, &search, repl, field_name)?;
+        self.transact(Op::FindAndReplace, |col| col.find_and_replace_inner(ctx))
     }
 
     fn find_and_replace_inner(&mut self, ctx: FindReplaceContext) -> Result<usize> {
@@ -116,6 +114,22 @@ impl Collection {
 mod test {
     use super::*;
     use crate::decks::DeckId;
+
+    #[test]
+    fn invalid_pattern_preserves_last_edit() -> Result<()> {
+        let mut col = Collection::new();
+        let nt = col.get_notetype_by_name("Basic")?.unwrap();
+        let mut note = nt.new_note();
+        note.set_field(0, "before")?;
+        col.add_note(&mut note, DeckId(1))?;
+        let ids = vec![note.id];
+        col.find_and_replace(ids.clone(), "before", "after", None)?;
+        assert!(col.find_and_replace(ids, "[", "unused", None).is_err());
+        col.undo()?;
+        let saved = col.storage.get_note(note.id)?.unwrap();
+        assert_eq!(saved.fields()[0], "before");
+        Ok(())
+    }
 
     #[test]
     fn findreplace() -> Result<()> {
