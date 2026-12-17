@@ -102,8 +102,8 @@ fn temp_file_writer_with_header(
 ///
 /// A `NamedTempFile` is owner-only on Unix, but the export used to be written
 /// with `File::create`, which keeps an existing file's permissions and gives a
-/// new one 0666 narrowed by the umask. Doing the same keeps an export readable by
-/// whoever could read it before.
+/// new one 0666 narrowed by the umask. Doing the same keeps an export readable
+/// by whoever could read it before.
 fn export_tempfile(path: &Path) -> Result<NamedTempFile> {
     let dir = path.parent().unwrap_or(path);
     let mut builder = tempfile::Builder::new();
