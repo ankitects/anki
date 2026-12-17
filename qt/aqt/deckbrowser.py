@@ -88,6 +88,28 @@ class DeckBrowser:
         if self._refresh_needed:
             self.refresh()
 
+    def refresh_if_changed(self) -> None:
+        """Re-render only if the data shown on the page has changed.
+
+        Used by the periodic refresh timer, so that learning cards that have
+        come due and the day rollover still show up. Re-rendering reloads the
+        whole page, and QtWebEngine does not give all of that memory back, so
+        re-rendering an unchanged page every 10 minutes slowly grows memory
+        use while Anki is left open on the deck list.
+        """
+
+        def success(output: RenderData) -> None:
+            if output == getattr(self, "_render_data", None):
+                return
+            self._render_data = output
+            self.__renderPage(None)
+
+        QueryOp(
+            parent=self.mw,
+            op=self._get_render_data,
+            success=success,
+        ).run_in_background()
+
     def op_executed(
         self, changes: OpChanges, handler: object | None, focused: bool
     ) -> bool:
@@ -155,16 +177,17 @@ class DeckBrowser:
 </center>
 """
 
+    @staticmethod
+    def _get_render_data(col: Collection) -> RenderData:
+        return RenderData(
+            tree=col.sched.deck_due_tree(),
+            current_deck_id=col.decks.get_current_id(),
+            studied_today=col.studied_today(),
+            sched_upgrade_required=not col.v3_scheduler(),
+        )
+
     def _renderPage(self, reuse: bool = False) -> None:
         if not reuse:
-
-            def get_data(col: Collection) -> RenderData:
-                return RenderData(
-                    tree=col.sched.deck_due_tree(),
-                    current_deck_id=col.decks.get_current_id(),
-                    studied_today=col.studied_today(),
-                    sched_upgrade_required=not col.v3_scheduler(),
-                )
 
             def success(output: RenderData) -> None:
                 self._render_data = output
@@ -172,7 +195,7 @@ class DeckBrowser:
 
             QueryOp(
                 parent=self.mw,
-                op=get_data,
+                op=self._get_render_data,
                 success=success,
             ).run_in_background()
         else:
