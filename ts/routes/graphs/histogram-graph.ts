@@ -162,6 +162,9 @@ export function histogramGraph(
         .attr("y", () => y(yMax))
         .attr("width", ([bin]) => barWidth(bin))
         .attr("height", () => y(0) - y(yMax))
+        // columns are reused between renders, so drop the previous click setup
+        .attr("class", null)
+        .on("click", null)
         .on("mousemove", (event: MouseEvent, [bin, area]) => {
             const [x, y] = pointer(event, document.body);
             const pct = data.showArea ? (area / data.total) * 100 : 0;

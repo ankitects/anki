@@ -6,7 +6,7 @@
 @typescript-eslint/ban-ts-comment: "off" */
 
 import type { GraphPreferences } from "@generated/anki/stats_pb";
-import type { Bin, Selection } from "d3";
+import type { Bin, ScaleLinear, Selection } from "d3";
 import { sum } from "d3";
 import "d3-transition";
 
@@ -105,4 +105,24 @@ export function numericMap<T>(obj: { [k: string]: T }): Map<number, T> {
 
 export function getNumericMapBinValue(d: Bin<Map<number, number>, number>): number {
     return sum(d, (d) => d[1]);
+}
+
+/** Thresholds for d3's bin() over the scale's domain, taken from its ticks.
+The days between an end of the domain and the nearest tick would get a bar of
+their own, which can be too thin to draw, so at either end a partial bar of
+half a step or less is merged into its neighbour. */
+export function binThresholds(scale: ScaleLinear<number, number>, count: number): number[] {
+    const [start, end] = scale.domain();
+    const ticks = scale.ticks(count);
+    const step = ticks[1] - ticks[0];
+    const thresholds = ticks.filter((tick) => tick > start && tick < end);
+
+    if (thresholds.length && thresholds[0] - start <= step / 2) {
+        thresholds.shift();
+    }
+    if (thresholds.length && end - thresholds[thresholds.length - 1] <= step / 2) {
+        thresholds.pop();
+    }
+
+    return thresholds;
 }
