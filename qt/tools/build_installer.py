@@ -25,8 +25,8 @@ _CHROMIUM_PAK_LANG_REMAP = {"tl": "fil"}
 _SUPPORT_PYTHON_TAG = "3.13"
 
 _MAC_SUPPORT_HASHES = {
-    "support_package_hash": "sha256:61971e9dc3258c76033ef800412989ec92e14cf0653f2a19e006d167d5a1436c",
-    "stub_binary_hash": "sha256:cfd17fdf6a7018105292c458764e2ba54f15dd2187da004eab902cea89cdbfc6",
+    "support_package_hash": "sha256:46b5089960774ade0d027a6be2c6357af2fd3fc9946ffbe66bf68bb252c7fb38",
+    "stub_binary_hash": "sha256:effca5792599bd425e4c238acc2f8eb5a05b8e6dd241a3f799fa3fba435e699d",
 }
 
 # Hashes of the support packages/stub binaries pinned by support_revision and
@@ -43,10 +43,10 @@ _SUPPORT_HASHES: dict[tuple[str, str], dict[str, str]] = {
     ("darwin", "arm64"): _MAC_SUPPORT_HASHES,
     ("darwin", "x86_64"): _MAC_SUPPORT_HASHES,
     ("linux", "x86_64"): {
-        "support_package_hash": "sha256:df15fe60d3ff55bf9dcf25824b5572756bb8816ff93865a273d3301d7066a8b7",
+        "support_package_hash": "sha256:f2d2199eb25880e07863b391cf7124e7ffa1338b0d65600dfcec117c4223a7fb",
     },
     ("linux", "aarch64"): {
-        "support_package_hash": "sha256:578d9da1983463ffb0c8c98ab0da2f18177f44069328eb0af847860c1eb05c3e",
+        "support_package_hash": "sha256:55c00325f7c1fddf325dfc621aabdfbbac4dc54adda224af88ec411dc12db239",
     },
 }
 
