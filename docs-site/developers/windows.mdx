@@ -46,7 +46,7 @@ title: "Windows"
 4. Run the following command:
 
 ```bash
-pacman -S git rsync diffutils
+pacman -S mingw-w64-ucrt-x86_64-git rsync diffutils
 ```
 
 ---
@@ -56,7 +56,7 @@ pacman -S git rsync diffutils
 1. Search for and open **Edit the system environment variables** in the Start menu
 2. Click **Environment Variables**
 3. Edit the **Path** variable under **System Variables**
-4. Add the following path then reboot your computer: `C:\msys64\usr\bin`
+4. Add the following paths and then reboot your computer: `C:\msys64\ucrt64\bin`, `C:\msys64\usr\bin`
 
 > [!NOTE]
 > If you have native Windows apps relying on Git, e.g. the PowerShell extension
