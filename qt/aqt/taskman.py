@@ -152,3 +152,13 @@ class TaskManager(QObject):
                     raise exception
 
                 QTimer.singleShot(0, raise_exception)
+            except BaseException as e:
+                # Letting SystemExit escape a Qt slot makes PyQt exits
+                # the process with no traceback or crash report.
+                # Report it as a normal error instead.
+                def raise_wrapped(exception=e) -> None:
+                    raise RuntimeError(
+                        f"{type(exception).__name__} raised in a main-thread callback"
+                    ) from exception
+
+                QTimer.singleShot(0, raise_wrapped)
