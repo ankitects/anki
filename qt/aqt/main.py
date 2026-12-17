@@ -1550,7 +1550,7 @@ title="{}" {}>{}</button>""".format(
 
     def onRefreshTimer(self) -> None:
         if self.state == "deckBrowser":
-            self.deckBrowser.refresh()
+            self.deckBrowser.refresh_if_changed()
         elif self.state == "overview":
             self.overview.refresh()
 
