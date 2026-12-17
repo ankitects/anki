@@ -15,7 +15,10 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use anki_i18n::I18n;
+use anki_io::copy_file;
 use anki_io::create_dir_all;
+use anki_io::new_tempfile_in_parent_of;
+use tempfile::NamedTempFile;
 
 use crate::browser_table;
 use crate::decks::Deck;
@@ -180,6 +183,21 @@ impl Collection {
 
     pub fn close(self, desired_version: Option<SchemaVersion>) -> Result<()> {
         self.storage.close(desired_version)
+    }
+
+    /// Close the collection without changing its schema, and return a copy of
+    /// the file downgraded to `version`, for a peer that can't open the latest
+    /// schema. Downgrading the collection itself would drop data that only the
+    /// latest schema can hold. The copy is deleted when dropped.
+    pub(crate) fn close_and_copy_downgraded(self, version: SchemaVersion) -> Result<NamedTempFile> {
+        let col_path = self.col_path.clone();
+        self.close(None)?;
+        let copy = new_tempfile_in_parent_of(&col_path)?;
+        copy_file(&col_path, copy.path())?;
+        CollectionBuilder::new(copy.path())
+            .build()?
+            .close(Some(version))?;
+        Ok(copy)
     }
 
     pub(crate) fn usn(&self) -> Result<Usn> {

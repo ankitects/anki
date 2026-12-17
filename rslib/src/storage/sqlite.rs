@@ -832,7 +832,7 @@ mod test {
             .build()
             .unwrap();
 
-        col.close(Some(SchemaVersion::V18)).unwrap();
+        col.close(Some(SchemaVersion::V19)).unwrap();
 
         assert_eq!(stored_schema_version(tempfile.path()), SCHEMA_MAX_VERSION);
     }

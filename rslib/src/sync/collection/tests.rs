@@ -33,7 +33,10 @@ use crate::log::set_global_logger;
 use crate::notetype::all_stock_notetypes;
 use crate::prelude::*;
 use crate::revlog::RevlogEntry;
+use crate::revlog::RevlogReviewKind;
 use crate::search::SortMode;
+use crate::serde::default_on_invalid;
+use crate::serde::deserialize_int_from_number;
 use crate::sync::collection::graves::ApplyGravesRequest;
 use crate::sync::collection::meta::MetaRequest;
 use crate::sync::collection::normal::NormalSyncer;
@@ -52,6 +55,8 @@ use crate::sync::http_server::SyncServerConfig;
 use crate::sync::login::HostKeyRequest;
 use crate::sync::login::SyncAuth;
 use crate::sync::request::IntoSyncRequest;
+use crate::sync::request::SyncRequest;
+use crate::sync::version::SyncVersion;
 
 struct TestAuth {
     username: String,
@@ -814,4 +819,182 @@ async fn regular_sync(ctx: &SyncTestContext) -> Result<()> {
         SyncActionRequired::FullSyncRequired { .. }
     ));
     Ok(())
+}
+
+// Revlog scheduler
+/////////////////////
+
+/// `RevlogEntry` as clients using sync version 11 or older define it; they
+/// reject an array with a 10th element.
+#[derive(serde::Deserialize, Debug)]
+#[allow(dead_code)]
+struct RevlogEntryV11Frozen {
+    id: RevlogId,
+    cid: CardId,
+    usn: Usn,
+    #[serde(rename = "ease")]
+    button_chosen: u8,
+    #[serde(rename = "ivl", deserialize_with = "deserialize_int_from_number")]
+    interval: i32,
+    #[serde(rename = "lastIvl", deserialize_with = "deserialize_int_from_number")]
+    last_interval: i32,
+    #[serde(rename = "factor", deserialize_with = "deserialize_int_from_number")]
+    ease_factor: u32,
+    #[serde(rename = "time", deserialize_with = "deserialize_int_from_number")]
+    taken_millis: u32,
+    #[serde(rename = "type", default, deserialize_with = "default_on_invalid")]
+    review_kind: RevlogReviewKind,
+}
+
+fn add_pending_revlog(col: &mut Collection, id: i64, scheduler: &str) {
+    col.storage
+        .add_revlog_entry(
+            &RevlogEntry {
+                id: RevlogId(id),
+                cid: CardId(1),
+                usn: Usn(-1),
+                button_chosen: 3,
+                scheduler: scheduler.into(),
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+    col.storage
+        .set_modified_time(TimestampMillis::now())
+        .unwrap();
+}
+
+fn revlog_schedulers(col: &Collection) -> Vec<(i64, String)> {
+    let mut entries = col
+        .storage
+        .get_all_revlog_entries(TimestampSecs(0))
+        .unwrap();
+    entries.sort_by_key(|e| e.id);
+    entries.into_iter().map(|e| (e.id.0, e.scheduler)).collect()
+}
+
+fn request_with_version(version: u8) -> SyncRequest<EmptyInput> {
+    let mut req = EmptyInput::request();
+    req.sync_version = SyncVersion(version);
+    req
+}
+
+#[tokio::test]
+async fn server_sends_scheduler_only_to_sync_version_12_clients() -> Result<()> {
+    with_active_server(|client| async move {
+        let ctx = SyncTestContext::new(client.clone());
+        let mut col1 = ctx.col1();
+        add_pending_revlog(&mut col1, 1, "sm2");
+        add_pending_revlog(&mut col1, 2, "fsrs-6");
+        ctx.full_upload(col1).await;
+        let start = StartRequest {
+            client_usn: Usn(0),
+            local_is_newer: false,
+            deprecated_client_graves: None,
+        }
+        .try_into_sync_request()?;
+        let revlog_json = |data: Vec<u8>| -> serde_json::Value {
+            serde_json::from_slice::<serde_json::Value>(&data).unwrap()["revlog"].clone()
+        };
+
+        client.start(start.clone()).await?;
+        let v11 = revlog_json(client.chunk(request_with_version(11)).await?.data);
+        client.abort(EmptyInput::request()).await?;
+        client.start(start).await?;
+        let v12 = revlog_json(client.chunk(request_with_version(12)).await?.data);
+
+        let old_entries: Vec<RevlogEntryV11Frozen> = serde_json::from_value(v11.clone()).unwrap();
+        assert_eq!(old_entries.len(), 2);
+        assert!(v11
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e.as_array().unwrap().len() == 9));
+        assert!(v12
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e.as_array().unwrap().len() == 10));
+        assert!(serde_json::from_value::<Vec<RevlogEntryV11Frozen>>(v12).is_err());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn unrecognised_scheduler_values_sync_unchanged_in_both_directions() -> Result<()> {
+    with_active_server(|client| async move {
+        let ctx = SyncTestContext::new(client);
+        upload_download(&ctx).await?;
+        let mut col1 = ctx.col1();
+        let mut col2 = ctx.col2();
+        let over_long = "x".repeat(40);
+        add_pending_revlog(&mut col1, 1, "rwkv");
+        add_pending_revlog(&mut col1, 2, &over_long);
+        add_pending_revlog(&mut col2, 3, "UPPER case");
+
+        ctx.normal_sync(&mut col1).await;
+        ctx.normal_sync(&mut col2).await;
+        ctx.normal_sync(&mut col1).await;
+
+        let expected = vec![
+            (1, "rwkv".to_string()),
+            (2, over_long),
+            (3, "UPPER case".to_string()),
+        ];
+        assert_eq!(revlog_schedulers(&col1), expected);
+        assert_eq!(revlog_schedulers(&col2), expected);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn full_download_by_sync_version_11_client_keeps_server_schedulers() -> Result<()> {
+    with_active_server(|client| async move {
+        let ctx = SyncTestContext::new(client.clone());
+        let mut col1 = ctx.col1();
+        add_pending_revlog(&mut col1, 1, "fsrs-6");
+        ctx.full_upload(col1).await;
+
+        let old_client_file = client.download(request_with_version(11)).await?.data;
+        ctx.full_download(ctx.col2()).await;
+
+        let old_client_col = anki_io::new_tempfile()?;
+        anki_io::write_file(old_client_col.path(), old_client_file)?;
+        let ver: u8 = rusqlite::Connection::open(old_client_col.path())?.query_row(
+            "select ver from col",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(ver, 18);
+        assert_eq!(revlog_schedulers(&ctx.col2()), [(1, "fsrs-6".to_string())]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn sync_reports_server_too_old_when_server_rejects_sync_version() -> Result<()> {
+    with_active_server(|client| async move {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/sync/meta"))
+            .respond_with(ResponseTemplate::new(400))
+            .mount(&mock_server)
+            .await;
+        let mut ctx = SyncTestContext::new(client);
+        ctx.client.endpoint = Url::try_from(mock_server.uri().as_str()).unwrap();
+        let mut col1 = ctx.col1();
+
+        let err = NormalSyncer::new(&mut col1, ctx.cloned_client())
+            .sync()
+            .await
+            .unwrap_err();
+
+        assert_eq!(unwrap_sync_err_kind(err), SyncErrorKind::ServerTooOld);
+        Ok(())
+    })
+    .await
 }

@@ -36,6 +36,8 @@ pub enum SyncErrorKind {
     Conflict,
     ServerError,
     ClientTooOld,
+    /// The server rejected the client's sync version.
+    ServerTooOld,
     AuthFailed,
     ServerMessage,
     ClockIncorrect,
@@ -177,6 +179,7 @@ impl SyncError {
             SyncErrorKind::Conflict => tr.sync_conflict(),
             SyncErrorKind::ServerError => tr.sync_server_error(),
             SyncErrorKind::ClientTooOld => tr.sync_client_too_old(),
+            SyncErrorKind::ServerTooOld => tr.sync_server_too_old(),
             SyncErrorKind::AuthFailed => tr.sync_wrong_pass(),
             SyncErrorKind::ResyncRequired => tr.sync_resync_required(),
             SyncErrorKind::ClockIncorrect => tr.sync_clock_off(),

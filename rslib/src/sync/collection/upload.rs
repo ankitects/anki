@@ -13,13 +13,13 @@ use reqwest::Client;
 use crate::collection::CollectionBuilder;
 use crate::error::SyncErrorKind;
 use crate::prelude::*;
-use crate::storage::SchemaVersion;
 use crate::sync::error::HttpResult;
 use crate::sync::error::OrHttpErr;
 use crate::sync::http_client::HttpSyncClient;
 use crate::sync::login::SyncAuth;
 use crate::sync::request::IntoSyncRequest;
 use crate::sync::request::MAXIMUM_SYNC_PAYLOAD_BYTES_UNCOMPRESSED;
+use crate::sync::version::SyncVersion;
 
 /// Old clients didn't display a useful message on HTTP 400, and were expected
 /// to show the error message returned by the server.
@@ -38,7 +38,8 @@ impl Collection {
         self.before_upload()?;
         let col_path = self.col_path.clone();
         let progress = self.new_progress_handler();
-        self.close(Some(SchemaVersion::V18))?;
+        // the schema matching the sync version this client sends
+        self.close(Some(SyncVersion::latest().collection_schema()))?;
         let col_data = fs::read(&col_path)?;
 
         let total_bytes = col_data.len();

@@ -1073,6 +1073,7 @@ mod test {
             ease_factor: 2500,
             taken_millis: 0,
             review_kind: RevlogReviewKind::Review,
+            scheduler: String::new(),
         };
         col.storage.add_revlog_entry(&revlog_entry, false).unwrap();
 

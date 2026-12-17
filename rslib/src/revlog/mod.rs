@@ -57,6 +57,56 @@ pub struct RevlogEntry {
     pub taken_millis: u32,
     #[serde(rename = "type", default, deserialize_with = "default_on_invalid")]
     pub review_kind: RevlogReviewKind,
+    /// Name of the scheduling algorithm that computed the card's next state,
+    /// e.g. "sm2" or "fsrs-6". Empty when unknown: old entries, entries from
+    /// clients that don't set it, and entries no scheduler produced (manual
+    /// rescheduling, reset, cramming). Values received from other clients are
+    /// stored as-is. Sent on the wire from sync version 12.
+    #[serde(default)]
+    pub scheduler: String,
+}
+
+pub(crate) const SCHEDULER_SM2: &str = "sm2";
+
+/// True if `name` may be written to [RevlogEntry::scheduler] by this client:
+/// 1-32 characters of `[a-z0-9._-]`. Only for values we produce; values
+/// received via sync or import are never checked.
+pub(crate) fn is_valid_scheduler_name(name: &str) -> bool {
+    (1..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
+}
+
+/// The revlog entry as sent to clients using sync version 11 or older, which
+/// reject an array with a 10th element.
+#[derive(Serialize_tuple)]
+pub(crate) struct RevlogEntryV11 {
+    id: RevlogId,
+    cid: CardId,
+    usn: Usn,
+    ease: u8,
+    ivl: i32,
+    last_ivl: i32,
+    factor: u32,
+    time: u32,
+    review_kind: RevlogReviewKind,
+}
+
+impl From<&RevlogEntry> for RevlogEntryV11 {
+    fn from(e: &RevlogEntry) -> Self {
+        RevlogEntryV11 {
+            id: e.id,
+            cid: e.cid,
+            usn: e.usn,
+            ease: e.button_chosen,
+            ivl: e.interval,
+            last_ivl: e.last_interval,
+            factor: e.ease_factor,
+            time: e.taken_millis,
+            review_kind: e.review_kind,
+        }
+    }
 }
 
 #[derive(Serialize_repr, Deserialize_repr, Debug, PartialEq, Eq, TryFromPrimitive, Clone, Copy)]
@@ -172,6 +222,8 @@ impl Collection {
             ease_factor,
             taken_millis: 0,
             review_kind,
+            // no scheduling algorithm computed this state
+            scheduler: String::new(),
         };
         self.add_revlog_entry_undoable(entry)?;
         Ok(())
@@ -207,6 +259,33 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(entry.last_interval_secs(), expected, "last_interval {ivl}");
+        }
+    }
+
+    #[test]
+    fn revlog_entry_from_old_peer_has_empty_scheduler() {
+        let entry: RevlogEntry = serde_json::from_str("[1,2,-1,3,5,2,2500,4000,1]").unwrap();
+
+        assert_eq!(entry.button_chosen, 3);
+        assert_eq!(entry.review_kind, RevlogReviewKind::Review);
+        assert_eq!(entry.scheduler, "");
+    }
+
+    #[test]
+    fn revlog_entry_reads_trailing_scheduler() {
+        let entry: RevlogEntry =
+            serde_json::from_str(r#"[1,2,-1,3,5,2,2500,4000,1,"fsrs-6"]"#).unwrap();
+
+        assert_eq!(entry.scheduler, "fsrs-6");
+    }
+
+    #[test]
+    fn scheduler_name_validation_accepts_only_short_lowercase_names() {
+        for name in [SCHEDULER_SM2, "fsrs-4.5", "my_addon-v2", &"a".repeat(32)] {
+            assert!(is_valid_scheduler_name(name), "{name:?} should be valid");
+        }
+        for name in ["", "UPPER", "fsrs 6", "fsrs/6", "é", &"a".repeat(33)] {
+            assert!(!is_valid_scheduler_name(name), "{name:?} should be invalid");
         }
     }
 }

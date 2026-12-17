@@ -42,6 +42,7 @@ fn row_to_revlog_entry(row: &Row) -> Result<RevlogEntry> {
         ease_factor: row.get(6)?,
         taken_millis: row.get(7).unwrap_or_default(),
         review_kind: row.get(8).unwrap_or_default(),
+        scheduler: row.get(9)?,
     })
 }
 
@@ -81,7 +82,8 @@ impl SqliteStorage {
                 entry.last_interval,
                 entry.ease_factor,
                 entry.taken_millis,
-                entry.review_kind as u8
+                entry.review_kind as u8,
+                entry.scheduler
             ])?;
         Ok((added > 0).then(|| RevlogId(self.db.last_insert_rowid())))
     }
@@ -302,6 +304,25 @@ mod test {
             storage.get_revlog_entry(RevlogId(1000)).unwrap(),
             Some(original)
         );
+    }
+
+    #[test]
+    fn add_revlog_entry_keeps_first_scheduler_for_existing_id() {
+        let storage = create_test_storage();
+        let first = RevlogEntry {
+            scheduler: "fsrs-6".into(),
+            ..revlog(1000, RevlogReviewKind::Review, 0)
+        };
+        storage.add_revlog_entry(&first, false).unwrap();
+
+        let resent = RevlogEntry {
+            scheduler: "sm2".into(),
+            ..first.clone()
+        };
+        storage.add_revlog_entry(&resent, false).unwrap();
+
+        let stored = storage.get_revlog_entry(RevlogId(1000)).unwrap().unwrap();
+        assert_eq!(stored.scheduler, "fsrs-6");
     }
 
     #[test]

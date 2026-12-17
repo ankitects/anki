@@ -22,6 +22,7 @@ sync-media-log-title = Media Sync Log
 sync-conflict = Only one copy of Anki can sync to your account at once. Please wait a few minutes, then try again.
 sync-server-error = AnkiWeb encountered a problem. Please try again in a few minutes.
 sync-client-too-old = Your Anki version is too old. Please update to the latest version to continue syncing.
+sync-server-too-old = The sync server does not support this Anki version. If you use your own sync server, please update it.
 sync-wrong-pass = Email or password was incorrect; please try again.
 sync-resync-required = Please sync again. If this message keeps appearing, please post on the support site.
 sync-must-wait-for-end = Anki is currently syncing. Please wait for the sync to complete, then try again.

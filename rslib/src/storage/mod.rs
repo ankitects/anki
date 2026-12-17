@@ -26,6 +26,7 @@ pub(crate) use sqlite::SqliteStorage;
 pub enum SchemaVersion {
     V11,
     V18,
+    V19,
 }
 
 impl SchemaVersion {
