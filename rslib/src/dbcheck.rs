@@ -457,8 +457,8 @@ impl Collection {
         if let OriginalStockKind::ImageOcclusion = nt.config.original_stock_kind() {
             let mut changed = false;
             if nt.fields.len() >= 5 {
-                for i in 0..5 {
-                    let conf = &mut nt.fields[i].config;
+                for (i, field) in nt.fields.iter_mut().enumerate().take(5) {
+                    let conf = &mut field.config;
                     if !conf.prevent_deletion {
                         changed = true;
                         conf.prevent_deletion = i != ImageOcclusionField::Comments as usize;
