@@ -53,7 +53,7 @@ for (const kind of ["paste", "drop"] as const) {
         await transferFile(field, kind, { name: "image.png", type: "image/png", base64: pngBase64 });
 
         const img = field.locator("img");
-        await expect(img).toHaveAttribute("src", /^paste-[0-9a-f]{40}\.jpg$/, { timeout: 10_000 });
+        await expect(img).toHaveAttribute("src", "image.jpg", { timeout: 10_000 });
         const stored = await fetchMedia(page, (await img.getAttribute("src"))!);
         expect(stored.length).toBeGreaterThan(0);
     });
