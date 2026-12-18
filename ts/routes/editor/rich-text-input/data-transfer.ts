@@ -117,7 +117,7 @@ async function getImageFile(
             } else if (data instanceof DataTransfer) {
                 for (const file of data.files ?? []) {
                     if (file.type === type) {
-                        return { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
+                        return { name: file.name ? file.name : null, data: new Uint8Array(await file.arrayBuffer()) };
                     }
                 }
             }
