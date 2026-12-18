@@ -9,7 +9,7 @@ from typing import Any
 
 import aqt
 import aqt.operations
-from anki.collection import OpChanges
+from anki.collection import ExperimentFlag, OpChanges
 from anki.scheduler import UnburyDeck
 from aqt import gui_hooks
 from aqt.deckdescription import DeckDescriptionDialog
@@ -22,7 +22,14 @@ from aqt.operations.scheduling import (
 )
 from aqt.sound import av_player
 from aqt.toolbar import BottomBar
-from aqt.utils import askUserDialog, openLink, shortcut, tooltip, tr
+from aqt.utils import (
+    KeyboardModifiersPressed,
+    askUserDialog,
+    openLink,
+    shortcut,
+    tooltip,
+    tr,
+)
 
 
 class OverviewBottomBar:
@@ -323,5 +330,13 @@ class Overview:
 
     def onStudyMore(self) -> None:
         import aqt.customstudy
+        import aqt.customstudy_web
 
-        aqt.customstudy.CustomStudy.fetch_data_and_show(self.mw)
+        experimental = self.mw.col.experiment_enabled(
+            ExperimentFlag.SVELTE_CUSTOM_STUDY
+        )
+        # holding shift temporarily toggles the experiment
+        if experimental != KeyboardModifiersPressed().shift:
+            aqt.customstudy_web.CustomStudyWebDialog.fetch_data_and_show(self.mw)
+        else:
+            aqt.customstudy.CustomStudy.fetch_data_and_show(self.mw)

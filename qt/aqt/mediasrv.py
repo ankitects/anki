@@ -552,6 +552,7 @@ def get_sveltekit_route(path: str) -> str | None:
         "graphs",
         "congrats",
         "card-info",
+        "custom-study",
         "change-notetype",
         "deck-options",
         "import-anki-package",
@@ -1239,6 +1240,8 @@ exposed_backend_list = [
     "update_image_occlusion_note",
     "get_image_occlusion_fields",
     # SchedulerService
+    "custom_study",
+    "custom_study_defaults",
     "compute_fsrs_params",
     "compute_optimal_retention",
     "set_wants_abort",

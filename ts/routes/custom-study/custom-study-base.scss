@@ -1,0 +1,20 @@
+@use "../../lib/sass/bootstrap-dark";
+
+@import "../../lib/sass/base";
+
+@import "bootstrap/scss/buttons";
+@import "../../lib/sass/bootstrap-forms";
+
+.night-mode {
+    @include bootstrap-dark.night-mode;
+}
+
+// group names for screen readers
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}

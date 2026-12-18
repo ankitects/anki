@@ -9,7 +9,7 @@ custom-study-cards =
        *[other] cards
     }
 custom-study-available-new-cards-2 = Available new cards: { $countString }
-custom-study-increase-todays-review-card-limit = Increase today's review card limit
+custom-study-increase-todays-review-card-limit = Increase today's review limit
 # increase limit by {amount} cards
 custom-study-increase-todays-review-limit-by = Increase today's review limit by
 custom-study-available-review-cards-2 = Available review cards: { $countString }
