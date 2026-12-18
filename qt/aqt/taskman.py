@@ -101,16 +101,20 @@ class TaskManager(QObject):
         title: str = "Anki",
     ) -> None:
         "Use QueryOp()/CollectionOp() in new code."
-        self.mw.progress.start(
-            parent=parent, label=label, immediate=immediate, title=title
-        )
+
+        def start_progress() -> None:
+            self.mw.progress.start(parent=parent, label=label, immediate=immediate, title=title)
+
+        def wrapped_task(*args: Any) -> None:
+            self.run_on_main(start_progress)
+            task(*args)
 
         def wrapped_done(fut: Future) -> None:
             self.mw.progress.finish()
             if on_done:
                 on_done(fut)
 
-        self.run_in_background(task, wrapped_done, uses_collection=uses_collection)
+        self.run_in_background(wrapped_task, wrapped_done, uses_collection=uses_collection)
 
     def with_backend_progress(
         self,
