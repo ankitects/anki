@@ -253,13 +253,17 @@ impl Collection {
         for (ntid, group) in &nids_by_notetype.into_iter().chunk_by(|tup| tup.0) {
             debug!("check notetype: {}", ntid);
             let mut group = group.peekable();
-            let mut nt = match self.get_notetype(ntid)? {
-                None => {
+            let mut nt = match self.get_notetype(ntid) {
+                Ok(Some(nt)) => nt,
+                // A notetype whose stored protobuf cannot be decoded is as
+                // unusable as a missing one, and aborting here would leave the
+                // collection unrepairable from inside Anki.
+                Ok(None) | Err(AnkiError::ProtoError { .. }) => {
                     let first_note = self.storage.get_note(group.peek().unwrap().1)?.unwrap();
                     out.notetypes_recovered += 1;
                     self.recover_notetype(stamp_millis, first_note.fields().len(), ntid)?
                 }
-                Some(nt) => nt,
+                Err(err) => return Err(err),
             };
 
             self.add_missing_field_tags(Arc::make_mut(&mut nt))?;
@@ -308,6 +312,8 @@ impl Collection {
                 )?;
             }
         }
+
+        self.remove_undecodable_notetypes()?;
 
         // the note rebuilding process took care of adding tags back, so we just need
         // to ensure to restore the collapse state
@@ -390,6 +396,36 @@ impl Collection {
         }
 
         Ok(removed)
+    }
+
+    /// Remove notetypes whose stored protobuf cannot be decoded. Any notes they
+    /// had were moved to a recovery notetype above, and one with no notes would
+    /// otherwise stay behind, failing every listing of the notetypes and
+    /// impossible to delete from inside Anki, since deleting it reads it first.
+    fn remove_undecodable_notetypes(&mut self) -> Result<()> {
+        for ntid in self.storage.get_all_notetype_ids()? {
+            match self.storage.get_notetype(ntid) {
+                Err(AnkiError::ProtoError { .. }) => {}
+                Ok(_) => continue,
+                Err(err) => return Err(err),
+            }
+            // the note pass above has moved every note off it; this only guards
+            // against deleting a notetype that notes still point at
+            let in_use: bool = self.storage.db.query_row(
+                "select exists(select 1 from notes where mid = ?)",
+                [ntid],
+                |row| row.get(0),
+            )?;
+            if in_use {
+                continue;
+            }
+            debug!("remove undecodable notetype: {}", ntid);
+            self.set_schema_modified()?;
+            self.state.notetype_cache.remove(&ntid);
+            self.clear_aux_config_for_notetype(ntid)?;
+            self.storage.remove_notetype(ntid)?;
+        }
+        Ok(())
     }
 
     fn recover_notetype(
@@ -477,6 +513,8 @@ impl Collection {
 
 #[cfg(test)]
 mod test {
+    use rusqlite::params;
+
     use super::*;
     use crate::decks::DeckId;
     use crate::search::SortMode;
@@ -539,6 +577,94 @@ mod test {
             col.storage.db_scalar::<u32>("select count(*) from cards")?,
             0
         );
+
+        Ok(())
+    }
+
+    /// The reporter of #5759 saw only `Config.a_format: buffer underflow`, with
+    /// nothing to say which of their notetypes to repair.
+    #[test]
+    fn corrupt_template_config_names_the_template() -> Result<()> {
+        let mut col = Collection::new();
+        let nt = col.get_notetype_by_name("Basic")?.unwrap();
+        col.storage.db.execute(
+            "update templates set config = ? where ntid = ? and ord = 0",
+            params![vec![0xffu8; 70], nt.id],
+        )?;
+        col.clear_caches();
+
+        let err = col.get_notetype(nt.id).unwrap_err();
+        let AnkiError::ProtoError { info } = &err else {
+            panic!("expected a proto error, got {err:?}");
+        };
+        assert!(info.contains("template 'Card 1'"), "{info}");
+        assert!(info.contains(&nt.id.to_string()), "{info}");
+
+        Ok(())
+    }
+
+    /// A template whose config blob cannot be decoded used to abort the whole
+    /// check with a bare `Config.a_format: buffer underflow`, leaving no way to
+    /// repair the collection from inside Anki.
+    #[test]
+    fn corrupt_template_config() -> Result<()> {
+        let mut col = Collection::new();
+        let nt = col.get_notetype_by_name("Basic")?.unwrap();
+        let mut note = nt.new_note();
+        note.set_field(0, "front")?;
+        col.add_note(&mut note, DeckId(1))?;
+
+        // 70 bytes of junk, as reported in #5759
+        col.storage.db.execute(
+            "update templates set config = ? where ntid = ?",
+            params![vec![0xffu8; 70], nt.id],
+        )?;
+
+        // the cached copy predates the corruption, as it would after a restart
+        col.clear_caches();
+
+        let out = col.check_database()?;
+        assert_eq!(
+            out,
+            CheckDatabaseOutput {
+                notetypes_recovered: 1,
+                ..Default::default()
+            }
+        );
+        // the note survives, attached to the recovered notetype
+        assert_eq!(
+            col.storage.db_scalar::<u32>("select count(*) from notes")?,
+            1
+        );
+        // and the collection is usable again, the corrupt notetype included
+        assert_eq!(col.check_database()?, Default::default());
+        col.clear_caches();
+        col.get_all_notetypes()?;
+        assert!(col.storage.get_notetype(nt.id)?.is_none());
+
+        Ok(())
+    }
+
+    /// A corrupt notetype with no notes is never reached by the note pass, but
+    /// it still breaks every listing of the notetypes.
+    #[test]
+    fn corrupt_unused_notetype() -> Result<()> {
+        let mut col = Collection::new();
+        let nt = col.get_notetype_by_name("Cloze")?.unwrap();
+        col.storage.db.execute(
+            "update templates set config = ? where ntid = ?",
+            params![vec![0xffu8; 70], nt.id],
+        )?;
+        col.clear_caches();
+        assert!(col.get_all_notetypes().is_err());
+
+        col.check_database()?;
+
+        col.clear_caches();
+        col.get_all_notetypes()?;
+        assert!(col.storage.get_notetype(nt.id)?.is_none());
+        // the stock notetypes the collection started with are left alone
+        assert!(col.get_notetype_by_name("Basic")?.is_some());
 
         Ok(())
     }
