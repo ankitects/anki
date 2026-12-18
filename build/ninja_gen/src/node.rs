@@ -20,52 +20,56 @@ pub fn node_archive(platform: Platform) -> OnlineArchive {
     match platform {
         Platform::OpenBSDX64 => panic!("Set NODE_BINARY to a native OpenBSD Node executable"),
         Platform::LinuxX64 => OnlineArchive {
-            url: "https://nodejs.org/dist/v22.17.0/node-v22.17.0-linux-x64.tar.xz",
-            sha256: "325c0f1261e0c61bcae369a1274028e9cfb7ab7949c05512c5b1e630f7e80e12",
+            url: "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz",
+            sha256: "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
         },
         Platform::LinuxArm => OnlineArchive {
-            url: "https://nodejs.org/dist/v22.17.0/node-v22.17.0-linux-arm64.tar.xz",
-            sha256: "140aee84be6774f5fb3f404be72adbe8420b523f824de82daeb5ab218dab7b18",
+            url: "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-arm64.tar.xz",
+            sha256: "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420",
         },
         Platform::MacX64 => OnlineArchive {
-            url: "https://nodejs.org/dist/v22.17.0/node-v22.17.0-darwin-x64.tar.xz",
-            sha256: "f79de1f64df4ac68493a344bb5ab7d289d0275271e87b543d1278392c9de778a",
+            url: "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-x64.tar.xz",
+            sha256: "ebe87985d5839d0a8e44eadaab59b7beb8c06e5f76edd492c3f00c4859311fc9",
         },
         Platform::MacArm => OnlineArchive {
-            url: "https://nodejs.org/dist/v22.17.0/node-v22.17.0-darwin-arm64.tar.xz",
-            sha256: "cc9cc294eaf782dd93c8c51f460da610cc35753c6a9947411731524d16e97914",
+            url: "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-arm64.tar.xz",
+            sha256: "6c0bb15defe2f5ce840456c1fbb47a9e53a5783ae6a6da0014b73bb81f0d2d20",
         },
         Platform::WindowsX64 => OnlineArchive {
-            url: "https://nodejs.org/dist/v22.17.0/node-v22.17.0-win-x64.zip",
-            sha256: "721ab118a3aac8584348b132767eadf51379e0616f0db802cc1e66d7f0d98f85",
+            url: "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip",
+            sha256: "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e",
         },
         Platform::WindowsArm => OnlineArchive {
-            url: "https://nodejs.org/dist/v22.17.0/node-v22.17.0-win-arm64.zip",
-            sha256: "78355dc9ca117bb71d3f081e4b1b281855e2b134f3939bb0ca314f7567b0e621",
+            url: "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-arm64.zip",
+            sha256: "41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a",
         },
     }
 }
+
+const COREPACK_ARCHIVE: OnlineArchive = OnlineArchive {
+    url: "https://registry.npmjs.org/corepack/-/corepack-0.37.0.tgz",
+    sha256: "6d6d915f2ff791d251248003ba839842735be525adec278f7058755c51f5ef60",
+};
 
 pub struct YarnSetup {}
 
 impl BuildAction for YarnSetup {
     fn command(&self) -> &str {
-        if cfg!(windows) {
-            "corepack.cmd enable yarn"
-        } else {
-            "corepack enable yarn"
-        }
+        "$node $corepack enable --install-directory $shim_dir yarn"
     }
 
     fn files(&mut self, build: &mut impl build::FilesHandle) {
-        build.add_inputs("", inputs![":node_binary"]);
+        build.add_inputs("node", inputs![":node_binary"]);
+        build.add_inputs("corepack", inputs![":extract:corepack:bin"]);
+        let shim_dir = if cfg!(windows) {
+            "extracted/node"
+        } else {
+            "extracted/node/bin"
+        };
+        build.create_dir_all("shim_dir", format!("$builddir/{shim_dir}"));
         build.add_outputs_ext(
             "bin",
-            vec![if cfg!(windows) {
-                "extracted/node/yarn.cmd"
-            } else {
-                "extracted/node/bin/yarn"
-            }],
+            [format!("{shim_dir}/{}", with_cmd_ext("yarn"))],
             true,
         );
     }
@@ -128,7 +132,7 @@ pub fn setup_node(
                 node_archive(platform),
                 hashmap! {
                     "bin" => vec![if cfg!(windows) { "node.exe" } else { "bin/node" }],
-                    "npm" => vec![if cfg!(windows) { "npm.cmd " } else { "bin/npm" }]
+                    "npm" => vec![if cfg!(windows) { "npm.cmd" } else { "bin/npm" }]
                 },
             )?;
             inputs![":extract:node:bin"]
@@ -145,6 +149,12 @@ pub fn setup_node(
             build.add_dependency("yarn:bin", inputs![path]);
         }
         Err(_) => {
+            download_and_extract(
+                build,
+                "corepack",
+                COREPACK_ARCHIVE,
+                hashmap! { "bin" => ["dist/corepack.js"] },
+            )?;
             build.add_action("yarn", YarnSetup {})?;
         }
     };
