@@ -104,18 +104,20 @@ function getHtml(data: DataTransfer): string {
     return data.getData("text/html") ?? "";
 }
 
-async function getImageData(data: DataTransfer | ReadClipboardResponse): Promise<ImageData | null> {
+async function getImageFile(
+    data: DataTransfer | ReadClipboardResponse,
+): Promise<{ name: string | null; data: ImageData } | null> {
     for (const type of QIMAGE_FORMATS) {
         try {
             const image = data instanceof DataTransfer
                 ? data.getData(type)
                 : data.data[type];
             if (image) {
-                return image;
+                return { name: null, data: image };
             } else if (data instanceof DataTransfer) {
                 for (const file of data.files ?? []) {
                     if (file.type === type) {
-                        return new Uint8Array(await file.arrayBuffer());
+                        return { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
                     }
                 }
             }
@@ -215,16 +217,25 @@ async function addMediaFromData(filename: string, data: Uint8Array): Promise<str
     return filename;
 }
 
-async function pastedImageFilename(data: ImageData, ext: string): Promise<string> {
-    const csum = await checksum(data);
-    return `paste-${csum}.${ext}`;
+async function pastedImageFilename(data: ImageData, ext: string, name: string | null): Promise<string> {
+    if (name !== null) {
+        const parts = name.split(".");
+        name = parts.slice(0, parts.length - 1).join("");
+    }
+    name = name ?? `paste-${await checksum(data)}`;
+    return `${name}.${ext}`;
 }
 
-async function addPastedImage(data: ImageData, ext: string, convert = false): Promise<string> {
+async function addPastedImage(
+    data: ImageData,
+    ext: string,
+    name: string | null = null,
+    convert = false,
+): Promise<string> {
     if (convert) {
         data = (await convertPastedImage({ data: imageDataToUint8Array(data), ext })).data;
     }
-    const filename = await pastedImageFilename(data, ext);
+    const filename = await pastedImageFilename(data, ext, name);
     return await addMediaFromData(filename, imageDataToUint8Array(data));
 }
 
@@ -286,12 +297,12 @@ async function getPreferredImageExtension(): Promise<string> {
 }
 
 async function processImages(data: DataTransfer, _extended: Promise<boolean>): Promise<string | null> {
-    const image = await getImageData(data);
+    const image = await getImageFile(data);
     if (!image) {
         return null;
     }
     const ext = await getPreferredImageExtension();
-    return filenameToLink(await addPastedImage(image, ext, true));
+    return filenameToLink(await addPastedImage(image.data, ext, image.name, true));
 }
 
 async function processAudioFiles(
@@ -479,12 +490,12 @@ export async function readImageFromClipboard(): Promise<string | null> {
     const data = await readClipboard({ types: QIMAGE_FORMATS.concat(URI_LIST_MIME) });
     let path = await extractImagePathFromData(data);
     if (!path) {
-        const image = await getImageData(data);
+        const image = await getImageFile(data);
         if (!image) {
             return null;
         }
         const ext = await getPreferredImageExtension();
-        path = await addPastedImage(image, ext, true);
+        path = await addPastedImage(image.data, ext, image.name, true);
     }
     return (await getAbsoluteMediaPath({ val: path })).val;
 }
