@@ -2,7 +2,7 @@
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from aqt.progress import ProgressManager
 from aqt.qt import QCoreApplication, QEvent, Qt, QTimer, QWidget
@@ -37,12 +37,14 @@ def test_shown_progress_deletes_timers(qapp) -> None:
 
     progress.start(label="test", parent=mw)
     mw.app.focusWindow.return_value = mw
-    # what the show timer calls when it fires
-    progress._on_show_timer()
-    assert len(timer_children(mw)) == 1
+    # a fixed clock, so the window counts as just shown however slow the test runs
+    with patch("aqt.progress.time.monotonic", return_value=1000.0):
+        # what the show timer calls when it fires
+        progress._on_show_timer()
+        assert len(timer_children(mw)) == 1
 
-    # the window was just shown, so finish() defers the cleanup to the taskman
-    progress.finish()
+        # the window was just shown, so finish() defers the cleanup to the taskman
+        progress.finish()
     _task, on_done = mw.taskman.run_in_background.call_args.args
     on_done()
     assert timer_children(mw) == []
