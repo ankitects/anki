@@ -170,7 +170,8 @@ class DeckConf(QDialog):
             return
         for did in self.childDids:
             deck = self.mw.col.decks.get(did)
-            if not deck or deck["dyn"]:
+            assert deck is not None
+            if deck["dyn"]:
                 continue
             deck["conf"] = self.deck["conf"]
             self.mw.col.decks.save(deck)
