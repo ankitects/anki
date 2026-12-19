@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 import { type Page, test as base } from "@playwright/test";
@@ -8,6 +8,11 @@ export { expect } from "@playwright/test";
 interface AnkiFixtures {
     /** Page navigated to /editor/?mode=add with bridgeCommand stubbed. */
     editorPage: Page;
+    /**
+     * Page navigated to /editor/?mode=browser with bridgeCommand stubbed, for
+     * editing existing notes.
+     */
+    browserEditorPage: Page;
     /**
      * editorPage after loadNote({ initial: true }) has resolved and the first
      * field container is visible. Suitable for all editor interaction tests.
@@ -36,11 +41,20 @@ async function installBridgeStub(page: Page): Promise<void> {
     });
 }
 
+async function openEditor(page: Page, mode: "add" | "browser"): Promise<void> {
+    await installBridgeStub(page);
+    await page.goto(`/editor/?mode=${mode}`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".note-editor", { timeout: 15_000 });
+}
+
 export const test = base.extend<AnkiFixtures>({
     editorPage: async ({ page }, use) => {
-        await installBridgeStub(page);
-        await page.goto("/editor/?mode=add", { waitUntil: "domcontentloaded" });
-        await page.waitForSelector(".note-editor", { timeout: 15_000 });
+        await openEditor(page, "add");
+        await use(page);
+    },
+
+    browserEditorPage: async ({ page }, use) => {
+        await openEditor(page, "browser");
         await use(page);
     },
 

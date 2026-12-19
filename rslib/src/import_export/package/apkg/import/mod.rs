@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 mod cards;
@@ -8,6 +8,7 @@ mod notes;
 
 use std::fs::File;
 use std::path::Path;
+use std::path::PathBuf;
 
 use anki_io::new_tempfile;
 use anki_io::open_file;
@@ -21,6 +22,7 @@ use zip::ZipArchive;
 use super::super::meta::MetaExt;
 use crate::collection::CollectionBuilder;
 use crate::config::ConfigKey;
+use crate::error::ZipResultExt;
 use crate::import_export::gather::ExchangeData;
 use crate::import_export::package::ImportAnkiPackageOptions;
 use crate::import_export::package::Meta;
@@ -55,7 +57,7 @@ impl Collection {
         options: ImportAnkiPackageOptions,
     ) -> Result<OpOutput<NoteLog>> {
         let file = open_file(path)?;
-        let archive = ZipArchive::new(file)?;
+        let archive = ZipArchive::new(file).or_import_error()?;
         let progress = self.new_progress_handler();
 
         self.transact(Op::Import, |col| {
@@ -146,12 +148,15 @@ impl ExchangeData {
 }
 
 fn collection_to_tempfile(meta: &Meta, archive: &mut ZipArchive<File>) -> Result<NamedTempFile> {
-    let mut zip_file = archive.by_name(meta.collection_filename())?;
+    let mut zip_file = archive
+        .by_name(meta.collection_filename())
+        .or_import_error()?;
+    let filename = PathBuf::from(zip_file.name().or_import_error()?.as_ref());
     let mut tempfile = new_tempfile()?;
     meta.copy(&mut zip_file, &mut tempfile)
         .with_context(|_| FileIoSnafu {
             path: tempfile.path(),
-            op: FileOp::copy(zip_file.name()),
+            op: FileOp::copy(filename),
         })?;
 
     Ok(tempfile)
