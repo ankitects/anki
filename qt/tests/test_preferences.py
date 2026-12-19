@@ -159,6 +159,11 @@ def test_accept_marks_closed_and_saves_before_restart_dialog(
     mock_close = MagicMock(side_effect=lambda: events.append("close"))
     monkeypatch.setattr(dialog, "done", mock_done)
     monkeypatch.setattr(dialog, "close", mock_close)
+    monkeypatch.setattr(
+        dialog.web,
+        "cleanup",
+        MagicMock(side_effect=lambda: events.append("web.cleanup")),
+    )
 
     orig_mark_closed = aqt.dialogs.markClosed
 
@@ -187,6 +192,7 @@ def test_accept_marks_closed_and_saves_before_restart_dialog(
         "pm.save",
         ("done", 0),
         ("markClosed", "Preferences"),
+        "web.cleanup",
         "showInfo",
         "closeAll.done",
         "callback",

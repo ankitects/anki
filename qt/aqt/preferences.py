@@ -119,6 +119,7 @@ class Preferences(QDialog):
             self.mw.pm.save()
             self.done(0)
             aqt.dialogs.markClosed("Preferences")
+            self.web.cleanup()
 
             if restart_required:
                 showInfo(
@@ -129,7 +130,6 @@ class Preferences(QDialog):
                 callback()
 
         self.update_collection(after_collection_update)
-        self.web.cleanup()
 
     def reject(self) -> None:
         self.accept()
