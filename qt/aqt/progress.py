@@ -242,10 +242,12 @@ class ProgressManager:
                         self._closeWin()
                     if self._busy_cursor_timer:
                         self._busy_cursor_timer.stop()
+                        self._busy_cursor_timer.deleteLater()
                         self._busy_cursor_timer = None
                     self._restore_cursor()
                     if self._show_timer:
                         self._show_timer.stop()
+                        self._show_timer.deleteLater()
                         self._show_timer = None
                 if self._backend_timer:
                     self._backend_timer.stop()
@@ -321,6 +323,8 @@ class ProgressManager:
             self._show_timer.start(10)
             return
 
+        if self._show_timer:
+            self._show_timer.deleteLater()
         self._show_timer = None
         self._showWin()
 
