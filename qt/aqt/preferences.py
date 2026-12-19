@@ -115,12 +115,17 @@ class Preferences(QDialog):
 
         def after_collection_update() -> None:
             self.update_profile()
-            self.update_global()
+            restart_required = self.update_global()
             self.mw.pm.save()
             self.done(0)
             aqt.dialogs.markClosed("Preferences")
 
-            if callback:
+            if restart_required:
+                showInfo(
+                    tr.preferences_changes_will_take_effect_when_you(), parent=self.mw
+                )
+
+            if callback and self.mw.col:
                 callback()
 
         self.update_collection(after_collection_update)
@@ -399,7 +404,8 @@ class Preferences(QDialog):
 
         self.setupOptions()
 
-    def update_global(self) -> None:
+    def update_global(self) -> bool:
+        """Returns True if a restart is required for changes to take effect."""
         restart_required = self.update_video_driver()
 
         newScale = self.form.uiScale.value() / 100
@@ -412,10 +418,8 @@ class Preferences(QDialog):
         if not self.mw.safeMode and col._get_experiments_dirty() != col._experiments:
             restart_required = True
 
-        if restart_required:
-            showInfo(tr.preferences_changes_will_take_effect_when_you())
-
         self.updateOptions()
+        return restart_required
 
     def on_theme_changed(self, index: int) -> None:
         self.mw.set_theme(Theme(index))

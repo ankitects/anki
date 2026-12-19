@@ -6,6 +6,9 @@ from __future__ import annotations
 from copy import deepcopy
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+import aqt
 from anki.collection import Preferences as PreferencesProto
 from aqt.preferences import Preferences
 
@@ -119,3 +122,98 @@ def test_update_collection_calls_backend_when_changed(
     success_callback()
     dialog.mw.apply_collection_options.assert_called_once()
     on_done.assert_called_once()
+
+
+def make_restart_required_dialog() -> Preferences:
+    prefs = make_prefs()
+    form = make_form(prefs)
+    form.fullSync.isChecked.return_value = False
+    form.video_driver.currentIndex.return_value = 0
+    form.uiScale.value.return_value = 100
+    dialog = make_dialog(prefs, form)
+    dialog.prof = {}
+    dialog.web = MagicMock()
+    dialog.video_drivers = [dialog.mw.pm.video_driver.return_value]
+    dialog.mw.safeMode = False
+    dialog.mw.pm.uiScale.return_value = 1.0
+    dialog.mw.col._experiments = {}
+    dialog.mw.col._get_experiments_dirty.return_value = {"1": True}
+    dialog.silentlyClose = True
+    return dialog
+
+
+@patch("aqt.preferences.tr")
+@patch("aqt.preferences.showInfo")
+def test_accept_marks_closed_and_saves_before_restart_dialog(
+    mock_show_info: MagicMock,
+    mock_tr: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Regression test for #5696: if SIGTERM triggers closeAll() while the
+    # restart modal is open, Preferences must already be saved, hidden, and
+    # marked closed so closeAll() does not re-enter accept_with_callback().
+    dialog = make_restart_required_dialog()
+    events: list[object] = []
+    dialog.mw.pm.save.side_effect = lambda: events.append("pm.save")
+    mock_done = MagicMock(side_effect=lambda code: events.append(("done", code)))
+    mock_close = MagicMock(side_effect=lambda: events.append("close"))
+    monkeypatch.setattr(dialog, "done", mock_done)
+    monkeypatch.setattr(dialog, "close", mock_close)
+
+    orig_mark_closed = aqt.dialogs.markClosed
+
+    def record_mark_closed(name: str) -> None:
+        events.append(("markClosed", name))
+        orig_mark_closed(name)
+
+    monkeypatch.setattr(aqt.dialogs, "markClosed", record_mark_closed)
+    monkeypatch.setitem(aqt.dialogs._dialogs, "Preferences", [Preferences, dialog])
+    mock_tr.preferences_changes_will_take_effect_when_you.return_value = (
+        "restart required"
+    )
+
+    def on_show_info(*args: object, **kwargs: object) -> None:
+        events.append("showInfo")
+        aqt.dialogs.closeAll(lambda: events.append("closeAll.done"))
+
+    mock_show_info.side_effect = on_show_info
+    callback = MagicMock(side_effect=lambda: events.append("callback"))
+
+    dialog.accept_with_callback(callback)
+
+    mock_close.assert_not_called()
+    mock_show_info.assert_called_once_with("restart required", parent=dialog.mw)
+    assert events == [
+        "pm.save",
+        ("done", 0),
+        ("markClosed", "Preferences"),
+        "showInfo",
+        "closeAll.done",
+        "callback",
+    ]
+
+
+@patch("aqt.preferences.tr")
+@patch("aqt.preferences.showInfo")
+def test_accept_skips_callback_if_collection_unloaded_during_restart_dialog(
+    mock_show_info: MagicMock,
+    mock_tr: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dialog = make_restart_required_dialog()
+    monkeypatch.setattr(dialog, "done", MagicMock())
+    monkeypatch.setitem(aqt.dialogs._dialogs, "Preferences", [Preferences, dialog])
+    mock_tr.preferences_changes_will_take_effect_when_you.return_value = (
+        "restart required"
+    )
+
+    def on_show_info(*args: object, **kwargs: object) -> None:
+        # Simulate shutdown unloading the collection while the modal was open.
+        dialog.mw.col = None
+
+    mock_show_info.side_effect = on_show_info
+    callback = MagicMock()
+
+    dialog.accept_with_callback(callback)
+
+    callback.assert_not_called()
