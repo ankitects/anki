@@ -53,6 +53,7 @@
         "eslint-plugin-compat": "^6.2.1",
         "eslint-plugin-import": "^2.32.0",
         "eslint-plugin-svelte": "^2",
+        "jsdom": "^29",
         "license-checker-rseidelsohn": "=4.4.2",
         "prettier": "^3.9.6",
         "prettier-plugin-svelte": "^3.5.2",

@@ -176,3 +176,27 @@ test("pasted text/html is used as is when other types are also present", async (
     expect(vi.mocked(pasteHTML).mock.calls[0][1]).toBe(false);
     expect(addMediaFile).not.toHaveBeenCalled();
 });
+
+for (
+    const [filename, expectedBaseName] of [["foo.png", "foo"], ["foo.bar.png", "foo.bar"], ["foo", "foo"], [".png", ""]]
+) {
+    test.each([
+        { pasteAsPng: true, extension: "png" },
+        { pasteAsPng: false, extension: "jpg" },
+    ])(
+        `pasted image preserves its original name if available with filename '${filename}' and PNG preference $pasteAsPng`,
+        async ({ pasteAsPng, extension }) => {
+            vi.mocked(convertPastedImage).mockResolvedValue(new ConvertPastedImageResponse({ data: pngBytes }));
+            vi.mocked(getConfigBool).mockResolvedValue(new Bool({ val: pasteAsPng }));
+
+            let file = new File([pngBytes], filename, { type: "image/png" });
+            let html = await pasteData({}, [file]);
+            expect(html).toBe(`<img src="${expectedBaseName}.${extension}">`);
+            vi.mocked(pasteHTML).mockClear();
+
+            file = new File([pngBytes], "", { type: "image/png" });
+            html = await pasteData({}, [file]);
+            expect(html).toMatch(new RegExp(`<img src=\\"paste-[0-9a-f]{40}\\.${extension}\\">`));
+        },
+    );
+}
