@@ -482,7 +482,11 @@ class Table:
         if not checked and self._model.len_columns() < 2:
             showInfo(tr.browsing_you_must_have_at_least_one())
             return
+        # The model reset silently clears Qt's selection, so restore it ourselves
+        # to keep the cached selection count in sync.
+        self._save_selection()
         self._model.toggle_column(column)
+        self._restore_selection(self._intersected_selection)
         self._set_column_sizes()
         # sorted field may have been hidden or revealed
         self._set_sort_indicator()
