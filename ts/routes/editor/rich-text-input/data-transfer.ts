@@ -219,8 +219,8 @@ async function addMediaFromData(filename: string, data: Uint8Array): Promise<str
 
 async function pastedImageFilename(data: ImageData, ext: string, name: string | null): Promise<string> {
     if (name !== null) {
-        const parts = name.split(".");
-        name = parts.slice(0, parts.length - 1).join("");
+        const match = /(.*)\..*/g.exec(name);
+        name = match ? match[1] : name;
     }
     name = name ?? `paste-${await checksum(data)}`;
     return `${name}.${ext}`;
