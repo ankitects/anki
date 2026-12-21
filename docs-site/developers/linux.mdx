@@ -77,7 +77,14 @@ PYTHON_BINARY, NODE_BINARY, YARN_BINARY and/or PROTOC_BINARY to use locally-inst
 RUFF_BINARY can be used to specify an external Ruff executable, while
 ANKI_WHEEL_TAG overrides the platform tag used for generated wheels. Set
 ANKI_BACKEND_ONLY to build the Python backend without Qt or audio dependencies.
-On OpenBSD, RUFF_BINARY must point to an external Ruff executable.
+On OpenBSD, RUFF_BINARY must point to an external Ruff executable. Rolldown
+has no native OpenBSD build, so allow Yarn to install its WebAssembly fallback
+by adding the following to `~/.yarnrc.yml`:
+
+```yaml
+supportedArchitectures:
+    cpu: [current, wasm32]
+```
 
 If rust-toolchain.toml is removed, newer Rust versions can be used. Older versions
 may or may not compile the code.
