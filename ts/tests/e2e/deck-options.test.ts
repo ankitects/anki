@@ -3,6 +3,19 @@
 
 import { expect, test } from "./fixtures";
 
+test("auto-advance ignore-focus toggle renders and toggles", async ({ page }) => {
+    await page.goto("/deck-options/1");
+    const toggle = page.getByRole("checkbox", {
+        name: "Continue when window loses focus",
+    });
+    await expect(toggle).toHaveCount(1);
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await expect(toggle).not.toBeChecked();
+});
+
 test("FSRS parameter unlock timing survives mounting and unmounting", async ({ page }) => {
     await page.clock.install();
     await page.goto("/deck-options/1");

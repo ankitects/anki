@@ -495,6 +495,11 @@ deck-config-fsrs-confirm-save-and-optimize = This will save any other changes yo
 deck-config-fsrs-params-no-reviews = No reviews found. Make sure this preset is assigned to all decks (including subdecks) that you want to optimize, and try again.
 
 deck-config-wait-for-audio = Wait for audio
+deck-config-auto-advance-ignores-focus = Continue when window loses focus
+deck-config-auto-advance-ignores-focus-tooltip =
+    Keep automatically advancing even when the Anki window is not focused. When off
+    (the default), auto advance stops if you switch to another window, so cards are
+    not answered automatically while you are away.
 deck-config-show-reminder = Show Reminder
 deck-config-answer-again = Answer Again
 deck-config-answer-hard = Answer Hard

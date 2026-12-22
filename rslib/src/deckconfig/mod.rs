@@ -70,6 +70,7 @@ const DEFAULT_DECK_CONFIG_INNER: DeckConfigInner = DeckConfigInner {
     question_action: QuestionAction::ShowAnswer as i32,
     answer_action: AnswerAction::BuryCard as i32,
     wait_for_audio: true,
+    auto_advance_ignores_focus: false,
     skip_question_when_replaying_answer: false,
     bury_new: false,
     bury_reviews: false,
