@@ -40,6 +40,10 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
             title: tr.deckConfigWaitForAudio(),
             help: tr.deckConfigWaitForAudioTooltip2(),
         },
+        autoAdvanceIgnoresFocus: {
+            title: tr.deckConfigAutoAdvanceIgnoresFocus(),
+            help: tr.deckConfigAutoAdvanceIgnoresFocusTooltip(),
+        },
         questionAction: {
             title: tr.deckConfigQuestionAction(),
             help: tr.deckConfigQuestionActionToolTip(),
@@ -116,6 +120,22 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
                         openHelpModal(Object.keys(settings).indexOf("waitForAudio"))}
                 >
                     {settings.waitForAudio.title}
+                </SettingTitle>
+            </SwitchRow>
+        </Item>
+
+        <Item>
+            <SwitchRow
+                bind:value={$config.autoAdvanceIgnoresFocus}
+                defaultValue={defaults.autoAdvanceIgnoresFocus}
+            >
+                <SettingTitle
+                    on:click={() =>
+                        openHelpModal(
+                            Object.keys(settings).indexOf("autoAdvanceIgnoresFocus"),
+                        )}
+                >
+                    {settings.autoAdvanceIgnoresFocus.title}
                 </SettingTitle>
             </SwitchRow>
         </Item>

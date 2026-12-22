@@ -425,9 +425,10 @@ class Reviewer:
         conf = self.mw.col.decks.config_dict_for_deck_id(self.card.current_deck_id())
         if conf["waitForAudio"] and av_player.current_player:
             return
-        if (
-            not self.auto_advance_enabled
-            or not self.mw.app.focusWidget()
+        if not self.auto_advance_enabled:
+            return
+        if not conf["autoAdvanceIgnoresFocus"] and (
+            not self.mw.app.focusWidget()
             or self.mw.app.focusWidget().window() != self.mw
         ):
             self.auto_advance_enabled = False
@@ -504,9 +505,10 @@ class Reviewer:
         conf = self.mw.col.decks.config_dict_for_deck_id(self.card.current_deck_id())
         if conf["waitForAudio"] and av_player.current_player:
             return
-        if (
-            not self.auto_advance_enabled
-            or not self.mw.app.focusWidget()
+        if not self.auto_advance_enabled:
+            return
+        if not conf["autoAdvanceIgnoresFocus"] and (
+            not self.mw.app.focusWidget()
             or self.mw.app.focusWidget().window() != self.mw
         ):
             self.auto_advance_enabled = False

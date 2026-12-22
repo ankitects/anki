@@ -94,6 +94,8 @@ pub struct DeckConfSchema11 {
     #[serde(default = "wait_for_audio_default")]
     wait_for_audio: bool,
     #[serde(default)]
+    auto_advance_ignores_focus: bool,
+    #[serde(default)]
     /// historical retention
     sm2_retention: f32,
     #[serde(default, rename = "weightSearch")]
@@ -293,6 +295,7 @@ impl Default for DeckConfSchema11 {
             question_action: QuestionAction::ShowAnswer,
             answer_action: AnswerAction::BuryCard,
             wait_for_audio: true,
+            auto_advance_ignores_focus: false,
             replayq: true,
             dynamic: false,
             new: Default::default(),
@@ -384,6 +387,7 @@ impl From<DeckConfSchema11> for DeckConfig {
                 question_action: c.question_action as i32,
                 answer_action: c.answer_action as i32,
                 wait_for_audio: c.wait_for_audio,
+                auto_advance_ignores_focus: c.auto_advance_ignores_focus,
                 skip_question_when_replaying_answer: !c.replayq,
                 bury_new: c.new.bury,
                 bury_reviews: c.rev.bury,
@@ -456,6 +460,7 @@ impl From<DeckConfig> for DeckConfSchema11 {
                 _ => QuestionAction::ShowAnswer,
             },
             wait_for_audio: i.wait_for_audio,
+            auto_advance_ignores_focus: i.auto_advance_ignores_focus,
             replayq: !i.skip_question_when_replaying_answer,
             dynamic: false,
             new: NewConfSchema11 {
@@ -541,6 +546,7 @@ static RESERVED_DECKCONF_KEYS: Set<&'static str> = phf_set! {
     "questionAction",
     "answerAction",
     "waitForAudio",
+    "autoAdvanceIgnoresFocus",
     "sm2Retention",
     "weightSearch",
     "ignoreRevlogsBeforeDate",
@@ -583,6 +589,15 @@ mod test {
         assert_eq!(&s11.lapse.other.keys().collect_vec(), empty);
 
         Ok(())
+    }
+
+    #[test]
+    fn auto_advance_ignores_focus_roundtrips() {
+        let mut config = DeckConfig::default();
+        config.inner.auto_advance_ignores_focus = true;
+        let s11 = DeckConfSchema11::from(config);
+        assert!(s11.auto_advance_ignores_focus);
+        assert!(DeckConfig::from(s11).inner.auto_advance_ignores_focus);
     }
 
     #[test]

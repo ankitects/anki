@@ -175,6 +175,7 @@ message DeckConfig {
     QuestionAction question_action = 36;
     AnswerAction answer_action = 43;
     bool wait_for_audio = 44;
+    bool auto_advance_ignores_focus = 47;
     bool skip_question_when_replaying_answer = 26;
 
     bool bury_new = 27;
