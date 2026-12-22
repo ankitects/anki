@@ -3,30 +3,35 @@
 app_path = "{{ cookiecutter.app_name }}/app"
 app_packages_path = "{{ cookiecutter.app_name }}/app_packages"
 support_path = "{{ cookiecutter.app_name }}"
+
 {{ {
-    "3.11": 'support_revision = "3.11.16+20260901"',
-    "3.12": 'support_revision = "3.12.14+20260901"',
-    "3.13": 'support_revision = "3.13.15+20260901"',
-    "3.14": 'support_revision = "3.14.7+20260901"',
-    "3.15": 'support_revision = "3.15.0rc2+20260901"',
+    "3.11": 'support_revision = "3.11.18+20261110"',
+    "3.12": 'support_revision = "3.12.16+20261110"',
+    "3.13": 'support_revision = "3.13.18+20261110"',
+    "3.14": 'support_revision = "3.14.10+20261110"',
+    "3.15": 'support_revision = "3.15.2+20261110"',
+    "3.16": 'support_revision = "3.16.0a2+20261110"',
 }.get(cookiecutter.python_version|py_tag, "") }}
 {% if cookiecutter.host_arch == "x86_64" -%}
 {{ {
-    "3.11": 'support_package_hash = "sha256:64427febea27864d136db46c8efe968eb6fa5ca2813ce1dca4bb95aec31cb2e4"',
-    "3.12": 'support_package_hash = "sha256:72748da13197c1fb161e3afeef20a6a385ff24f2165e6e2758e47008e7faba4c"',
-    "3.13": 'support_package_hash = "sha256:8a689a077337bea6d1c4bc0b7df1d52fcaa28f5f67e50df8bf417c1e3f9d8874"',
-    "3.14": 'support_package_hash = "sha256:3959f92825141e04adf44982d3a83ee57af0877e893b0796e04c1468749d9b04"',
-    "3.15": 'support_package_hash = "sha256:9549c3789acb25209da019cc8506ea5b1684b81fb4b471dc64cb47d1d04d6422"',
+    "3.11": 'support_package_hash = "sha256:3288c54cea3db350052019b3f8b558dd8a3da8afa6fda573f5fd2bcb37635b4a"',
+    "3.12": 'support_package_hash = "sha256:6a9e62dad033790aef722dbd370e0ce76ce17b73627ba3ae679f537049350b39"',
+    "3.13": 'support_package_hash = "sha256:f2d2199eb25880e07863b391cf7124e7ffa1338b0d65600dfcec117c4223a7fb"',
+    "3.14": 'support_package_hash = "sha256:c2ff2e97422f5d3896a16e0317fd212ba977bbf2688d93a6f7a03d817506bd30"',
+    "3.15": 'support_package_hash = "sha256:ad23d1b73fac26440b0306ae06911031344c49a90ec19716c8362e7fa40cae43"',
+    "3.16": 'support_package_hash = "sha256:b89f3f4b0b167a10343a5707624897631d5436b733741abb6f5d5a8816f60797"',
 }.get(cookiecutter.python_version|py_tag, "") }}
 {% else -%}
 {{ {
-    "3.11": 'support_package_hash = "sha256:f9308ed57184fae73941c712ed847be420ce36d31ba73ce53f0508a1ee752f68"',
-    "3.12": 'support_package_hash = "sha256:577b4bec0793ad1ff0cbff9adbd0df078eddde38a4c41bf5d83ad381a85ee39d"',
-    "3.13": 'support_package_hash = "sha256:01ce0ce9189feaead3298abf10d4efe998c55a489b3d5d38ca4f83dda7e7977e"',
-    "3.14": 'support_package_hash = "sha256:8a0798baa8a2c27b5751d590aced543eaa85e20b3f73d93c1af049688acdc9c5"',
-    "3.15": 'support_package_hash = "sha256:95008f38ebde8ba8a71c03fcd2a67cdfb65ef2687415fbc7f95ec61ba7397b1c"',
+    "3.11": 'support_package_hash = "sha256:7e71f26a003949b57757e287f4f4b6689da07e7a229f5bbee7919c19ed77155d"',
+    "3.12": 'support_package_hash = "sha256:b6a41defec4975d94b4ff1950236e7383e5c02ba40ea48c9ec33c66087a35aab"',
+    "3.13": 'support_package_hash = "sha256:55c00325f7c1fddf325dfc621aabdfbbac4dc54adda224af88ec411dc12db239"',
+    "3.14": 'support_package_hash = "sha256:38fd50f07170adc29d481913d1c30b17ecb538fbe290315fe1f83d84fdd5b694"',
+    "3.15": 'support_package_hash = "sha256:d1367a6c3cd86a9e35712072841f1376859f3b47a2a54e224421a0f9fd169047"',
+    "3.16": 'support_package_hash = "sha256:d3b44a4737ac0eeaac4b6d3694b4a25c83a1568aa6f146b90864305417114b79"',
 }.get(cookiecutter.python_version|py_tag, "") }}
 {% endif -%}
+
 cleanup_paths = [
     "{{ cookiecutter.app_name }}/python/bin/2to3*",
     "{{ cookiecutter.app_name }}/python/bin/idle3*",

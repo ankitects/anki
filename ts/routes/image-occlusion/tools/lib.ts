@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 import { fabric } from "fabric";
@@ -170,6 +170,10 @@ export const moveShapeToCanvasBoundaries = (canvas: fabric.Canvas, boundingBox: 
     canvas.on("object:modified", function(o) {
         const activeObject = o.target;
         if (!activeObject) {
+            return;
+        }
+        if (activeObject instanceof fabric.ActiveSelection) {
+            setShapePosition(boundingBox, activeObject);
             return;
         }
         if (activeObject.type === "rect") {
