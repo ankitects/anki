@@ -118,6 +118,29 @@ From Anki 2.1.36:
   styling or content into external pages like the graphs screen and congratulations
   page that are loaded with load_ts_page().
 
+#### Handling pycmd() from your own webview
+
+If your add-on creates its own `AnkiWebView`, use its `set_bridge_command()`
+method to handle the `pycmd()` messages sent from that webview's Javascript,
+rather than assigning the `onBridgeCmd` / `_onBridgeCmd` attributes directly:
+
+```python
+from typing import Any
+
+def on_pycmd(cmd: str) -> Any:
+    if cmd.startswith("myaddon:"):
+        return handle(cmd)
+    return False
+
+webview.set_bridge_command(on_pycmd, context=my_addon_object)
+```
+
+The `context` you pass (for example your add-on's object) is stored on the
+webview and forwarded to the `webview_did_receive_js_message()` hook, so your
+handler - and other add-ons' handlers - can tell which webview a message came
+from. Assigning `onBridgeCmd` / `_onBridgeCmd` directly bypasses this and is
+not guaranteed to keep working across Anki updates.
+
 #### Managing External Resources in Webviews
 
 Add-ons may expose their own web assets by utilizing `aqt.addons.AddonManager.setWebExports()`. Web exports registered in this manner may then be accessed under the `/_addons` subpath.
