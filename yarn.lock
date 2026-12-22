@@ -2169,6 +2169,7 @@ __metadata:
     tslib: "npm:^2.8.1"
     tsx: "npm:^4.23.12"
     typescript: "npm:^6.0.0"
+    vite: "npm:^8.3.7"
     vitest: "npm:^4"
   languageName: unknown
   linkType: soft
@@ -8137,7 +8138,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"vite@npm:^6.0.0 || ^7.0.0 || ^8.0.0":
+"vite@npm:^6.0.0 || ^7.0.0 || ^8.0.0, vite@npm:^8.3.7":
   version: 8.4.4
   resolution: "vite@npm:8.4.4"
   dependencies:
