@@ -588,7 +588,9 @@ class AnkiQt(QMainWindow):
 
     def _checkForUnclosedWidgets(self) -> None:
         for w in self.app.topLevelWidgets():
-            if w.isVisible():
+            # closing a window may run the event loop (e.g. to ask whether to
+            # save), so other windows in the list may have been deleted since
+            if not sip.isdeleted(w) and w.isVisible():
                 # windows with this property are safe to close immediately
                 if getattr(w, "silentlyClose", None):
                     w.close()
