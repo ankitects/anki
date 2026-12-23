@@ -78,3 +78,33 @@ def test_run_applies_video_driver_before_app_is_created(
     aqt._run(["anki", "-b", str(tmp_path), *extra_args], exec=False)
 
     assert events == [("setupGL", expected_driver), ("app created", None)]
+
+
+@pytest.mark.parametrize(
+    ("qt_version", "driver", "expected"),
+    [
+        ([6, 10, 2], VideoDriver.Metal, None),
+        ([6, 10, 3], VideoDriver.Metal, "1"),
+        ([6, 11, 2], VideoDriver.Metal, "1"),
+        ([6, 11, 3], VideoDriver.Metal, None),
+        ([6, 11, 2], VideoDriver.OpenGL, None),
+    ],
+)
+@patch.dict(os.environ)
+def test_setup_gl_avoids_metal_display_lock_on_affected_qt_versions(
+    monkeypatch: pytest.MonkeyPatch,
+    qt_version: list[int],
+    driver: VideoDriver,
+    expected: str | None,
+) -> None:
+    os.environ.pop("QT_MTL_NO_TRANSACTION", None)
+    monkeypatch.setattr(aqt, "is_mac", True)
+    monkeypatch.setattr(aqt, "is_lin", False)
+    monkeypatch.setattr(aqt, "qtfullversion", qt_version)
+    monkeypatch.setattr(aqt, "qInstallMessageHandler", MagicMock())
+    monkeypatch.setattr(aqt, "atexit", MagicMock())
+    monkeypatch.setattr(aqt, "QQuickWindow", MagicMock())
+
+    aqt.setupGL(MagicMock(), driver)
+
+    assert os.environ.get("QT_MTL_NO_TRANSACTION") == expected
