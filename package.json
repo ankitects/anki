@@ -18,7 +18,7 @@
         "vitest": "cd ts && vitest",
         "test:e2e": "playwright test",
         "test:e2e:ui": "playwright test --ui",
-        "generate-licenses": "license-checker-rseidelsohn --production --json --excludePackages anki --relativeLicensePath --relativeModulePath"
+        "generate-licenses": "node ts/tools/generate_licenses.mjs"
     },
     "devDependencies": {
         "@bufbuild/buf": "^1.74.0",
