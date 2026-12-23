@@ -30,8 +30,14 @@ class _CountingModel(DataModel):
     flags_calls = 0
 
     def flags(self, index: QModelIndex) -> Qt.ItemFlag:
-        type(self).flags_calls += 1
+        self.flags_calls += 1
         return super().flags(index)
+
+    def headerData(
+        self, section: int, orientation: Qt.Orientation, role: int = 0
+    ) -> str | None:
+        # The stub state has no column labels.
+        return None
 
 
 def _model(rows: int, disabled: tuple[int, ...] = ()) -> _CountingModel:
@@ -118,7 +124,6 @@ def test_len_selection_skips_flags_per_cell_when_selecting_without_modifiers(
     rows = 1_000
     model = _model(rows)
     table, selection_model = _table(model)
-    _CountingModel.flags_calls = 0
 
     selection_model.select(
         _rows(model, 0, rows - 1), QItemSelectionModel.SelectionFlag.ClearAndSelect
@@ -126,4 +131,4 @@ def test_len_selection_skips_flags_per_cell_when_selecting_without_modifiers(
 
     assert table.len_selection() == rows
     # selectedRows() and selection.indexes() call flags() once per cell.
-    assert _CountingModel.flags_calls < rows
+    assert model.flags_calls < rows
