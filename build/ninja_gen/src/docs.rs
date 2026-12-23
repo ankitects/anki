@@ -4,37 +4,47 @@ use anyhow::Result;
 
 use crate::action::BuildAction;
 use crate::build::FilesHandle;
-use crate::glob;
 use crate::hash::simple_hash;
+use crate::input::space_separated;
 use crate::input::BuildInput;
 use crate::inputs;
 use crate::Build;
 
+#[derive(Hash)]
+pub enum CogFiles<'a> {
+    Sources(&'a BuildInput),
+    Generated(Vec<String>),
+}
+
 pub struct CogRender<'a> {
-    pub inputs: &'a BuildInput,
+    pub inputs: CogFiles<'a>,
     pub deps: &'a BuildInput,
     pub check_only: bool,
 }
 
 impl BuildAction for CogRender<'_> {
     fn command(&self) -> &str {
-        "$cog -I . --markers \"<<<<cog >>>> <<<<end>>>>\" $mode $in"
+        "$cog -I . --markers \"<<<<cog >>>> <<<<end>>>>\" $mode $in $pages"
     }
 
     fn files(&mut self, build: &mut impl FilesHandle) {
         build.add_inputs("", self.deps);
-        build.add_inputs("in", self.inputs);
+        match &self.inputs {
+            CogFiles::Sources(inputs) => build.add_inputs("in", inputs),
+            // These pages may not exist until the copy step runs.
+            CogFiles::Generated(pages) => build.add_variable("pages", space_separated(pages)),
+        }
         build.add_inputs("cog", inputs![":pyenv:cog"]);
         build.add_variable(
             "mode",
             if self.check_only {
                 "--check --diff"
             } else {
-                "-r $in"
+                "-r"
             },
         );
 
-        let hash = simple_hash(self.inputs);
+        let hash = simple_hash(&self.inputs);
         build.add_output_stamp(format!(
             "tests/cog_check.{}.{hash}",
             if self.check_only { "check" } else { "render" }
@@ -51,7 +61,7 @@ pub fn cog_render(
     build.add_action(
         format!("check:format:cog:{group}"),
         CogRender {
-            inputs: &inputs,
+            inputs: CogFiles::Sources(&inputs),
             deps: &deps,
             check_only: true,
         },
@@ -59,7 +69,7 @@ pub fn cog_render(
     build.add_action(
         format!("format:cog:{group}"),
         CogRender {
-            inputs: &inputs,
+            inputs: CogFiles::Sources(&inputs),
             deps: &deps,
             check_only: false,
         },
@@ -68,6 +78,7 @@ pub fn cog_render(
 }
 
 pub struct DocsCopy<'a> {
+    pub inputs: &'a BuildInput,
     pub locale: &'a str,
     pub check_only: bool,
 }
@@ -83,45 +94,10 @@ impl BuildAction for DocsCopy<'_> {
         build.add_variable("locale", self.locale);
         build.add_variable("args", if self.check_only { "--dry-run" } else { "" });
 
-        let inputs = inputs![
-            glob!["docs-site/*.mdx"],
-            glob!["docs-site/addons/**/*.mdx"],
-            glob!["docs-site/ankimobile/**/*.mdx"],
-            glob!["docs-site/developers/**/*.mdx"],
-            glob!["docs-site/faqs/**/*.mdx"],
-            glob!["docs-site/manual/**/*.mdx"],
-            glob!["docs-site/releases/**/*.mdx"],
-            glob!["docs-site/translators/**/*.mdx"],
-        ];
-        // Vec (Locale, Vec<Output>) to allow for multiple locales
-        let outputs: Vec<(String, Vec<String>)> = self
-            .locale
-            .split(',')
-            .map(|locale| {
-                let locale = locale.trim().to_string();
-                let files = build
-                    .expand_inputs(&inputs)
-                    .into_iter()
-                    .map(|p| {
-                        let p = p.replace('\\', "/");
-                        let relative = p.strip_prefix("docs-site/").unwrap_or(&p);
-                        format!("../docs-site/{locale}/{relative}")
-                    })
-                    .collect();
-                (locale, files)
-            })
-            .collect();
-
-        if self.check_only {
-            for (_, output) in outputs {
-                let hash = simple_hash(inputs![output]);
-                build.add_output_stamp(format!("tests/docs_copy_check_{hash}.stamp"));
-            }
-        } else {
-            for (locale, output) in outputs {
-                build.add_inputs("", &inputs);
-                build.add_outputs_ext(locale, output, true);
-            }
-        }
+        // Localized pages are also source files checked by Prettier. Declaring
+        // them as outputs would pull the release copy into ordinary checks.
+        build.add_inputs("", self.inputs);
+        let hash = simple_hash((self.locale, self.check_only));
+        build.add_output_stamp(format!("tests/docs_copy_{hash}.stamp"));
     }
 }
