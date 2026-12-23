@@ -639,6 +639,11 @@ def setupGL(pm: aqt.profiles.ProfileManager, driver: VideoDriver | None = None) 
         if qtmajor > 5:
             QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.Software)
     elif driver == VideoDriver.Metal:
+        # QTBUG-147933: if a display goes offline during sleep, QMetalLayer
+        # can keep its display lock and block all further window updates.
+        # Use CAMetalLayer directly until Qt 6.11.3.
+        if is_mac and [6, 10, 3] <= qtfullversion < [6, 11, 3]:
+            os.environ.setdefault("QT_MTL_NO_TRANSACTION", "1")
         QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.Metal)
     elif driver == VideoDriver.Vulkan:
         QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.Vulkan)
