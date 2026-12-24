@@ -12,11 +12,29 @@ impl Collection {
         let have_op = op.is_some();
         let skip_undo_queue = op == Some(Op::SkipUndo);
         let autocommit = self.storage.db.is_autocommit();
+        let counter_before = self.undo_counter();
 
         self.storage.begin_rust_trx()?;
         self.begin_undoable_operation(op);
 
-        func(self)
+        // A failure in the closure rolls the database back, so prior
+        // undo/redo history stays valid and must be preserved. Only
+        // errors after a successful closure (commit/finalize) keep
+        // the old discard-everything behavior.
+        let output = match func(self) {
+            Ok(output) => output,
+            Err(err) => {
+                self.abort_undoable_operation(counter_before);
+                if autocommit {
+                    self.storage.rollback_trx()?;
+                } else {
+                    self.storage.rollback_rust_trx()?;
+                }
+                return Err(err);
+            }
+        };
+
+        Ok(output)
             .and_then(|output| {
                 // any changes mean an mtime bump
                 if !have_op || (self.current_undo_step_has_changes() && !self.undoing_or_redoing())
