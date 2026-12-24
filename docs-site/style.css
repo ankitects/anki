@@ -117,3 +117,36 @@ card:hover {
   margin-left: 0;
   margin-right: 0;
 }
+
+/* Match Mintlify's xl:flex breakpoint, which uses CSS pixels. */
+@media screen and (width < 1280px) {
+  #content-container > :has(> [data-layout-item="side-panel"] #table-of-contents-content a) {
+    flex-direction: column;
+    row-gap: 1.5rem;
+  }
+
+  [data-layout-item="side-panel"]:has(> #table-of-contents-layout #table-of-contents-content a) {
+    display: block;
+    position: static;
+    align-self: stretch;
+    height: auto;
+    max-width: none;
+  }
+
+  #table-of-contents-layout {
+    display: block;
+    width: auto;
+    padding-inline: 0.25rem;
+  }
+
+  #table-of-contents {
+    width: auto;
+    margin-top: 0;
+  }
+
+  #table-of-contents [data-component-part="scroll-area-viewport"] {
+    max-height: min(12rem, 35svh);
+    padding-block: 0.25rem;
+    scrollbar-width: thin;
+  }
+}
