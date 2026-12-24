@@ -36,7 +36,8 @@ The first run can be slow (~60 s) because Anki must fully initialise before test
 
 ### Reuse-server mode (recommended for development)
 
-Start Anki once in a separate terminal, then reuse it across multiple test runs:
+Set `ANKI_DEBUG_PASSWORD` to the same random password in both terminals.
+This enables Basic authentication on localhost for the browser.
 
 ```shell
 # Terminal 1 — keep running

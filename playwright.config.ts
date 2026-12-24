@@ -2,8 +2,13 @@
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 import { defineConfig } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 
 const MEDIASRV_PORT = process.env.ANKI_API_PORT ?? "40000";
+
+const baseURL = `http://localhost:${MEDIASRV_PORT}`;
+// Workers reload this config, so share the generated password via the environment.
+const password = process.env.ANKI_DEBUG_PASSWORD ||= randomBytes(16).toString("hex");
 
 const PYENV_PYTHON = process.platform === "win32"
     ? "out\\pyenv\\Scripts\\python.exe"
@@ -20,7 +25,8 @@ export default defineConfig({
         ? [["github"], ["html", { open: "never", outputFolder: "out/e2e-report" }]]
         : "list",
     use: {
-        baseURL: `http://127.0.0.1:${MEDIASRV_PORT}`,
+        baseURL,
+        httpCredentials: { origin: baseURL, username: "anki", password },
         trace: "retain-on-failure",
         screenshot: "only-on-failure",
     },
@@ -35,6 +41,6 @@ export default defineConfig({
         reuseExistingServer: process.env.ANKI_E2E_REUSE_SERVER === "1",
         stdout: "pipe",
         stderr: "pipe",
-        env: { ANKI_API_PORT: MEDIASRV_PORT },
+        env: { ANKI_API_PORT: MEDIASRV_PORT, ANKI_DEBUG_PASSWORD: password },
     },
 });

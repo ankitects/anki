@@ -110,12 +110,18 @@ UNTRUSTED_MEDIA_CSP = "; ".join(
 TRUSTED_PAGE_CSP = "frame-ancestors 'none'"
 
 
-def _untrusted_page_content_security_policy(port: int, script_src: str) -> str:
+def _page_origin(port: int) -> str:
+    if flask.has_request_context() and "debug_origin" in flask.g:
+        return str(flask.g.debug_origin)
+    return f"http://127.0.0.1:{port}"
+
+
+def _untrusted_page_content_security_policy(origin: str, script_src: str) -> str:
     """CSP for pages that show user content, e.g. note fields in the editor."""
     return "; ".join(
         (
             f"script-src {script_src}",
-            f"base-uri http://127.0.0.1:{port}",
+            f"base-uri {origin}",
             "form-action 'none'",
             TRUSTED_PAGE_CSP,
         )
@@ -123,11 +129,12 @@ def _untrusted_page_content_security_policy(port: int, script_src: str) -> str:
 
 
 def _legacy_editor_content_security_policy(port: int) -> str:
+    origin = _page_origin(port)
     csp_paths = (
-        f"http://127.0.0.1:{port}/_anki/",
-        f"http://127.0.0.1:{port}/_addons/",
+        f"{origin}/_anki/",
+        f"{origin}/_addons/",
     )
-    return _untrusted_page_content_security_policy(port, " ".join(csp_paths))
+    return _untrusted_page_content_security_policy(origin, " ".join(csp_paths))
 
 
 _SVELTEKIT_CSP_META_RE = re.compile(
@@ -155,14 +162,15 @@ def _strip_csp_meta(html: bytes) -> bytes:
 def _untrusted_sveltekit_content_security_policy(
     port: int, script_hash: str | None
 ) -> str:
+    origin = _page_origin(port)
     csp_paths = [
-        f"http://127.0.0.1:{port}/_anki/",
-        f"http://127.0.0.1:{port}/_app/",
-        f"http://127.0.0.1:{port}/_addons/",
+        f"{origin}/_anki/",
+        f"{origin}/_app/",
+        f"{origin}/_addons/",
     ]
     if script_hash:
         csp_paths.append(script_hash)
-    return _untrusted_page_content_security_policy(port, " ".join(csp_paths))
+    return _untrusted_page_content_security_policy(origin, " ".join(csp_paths))
 
 
 @dataclass
@@ -225,12 +233,14 @@ class MediaServer(threading.Thread):
                 port=desired_port,
                 clear_untrusted_proxy_headers=True,
             )
+            port = int(self.server.effective_port)  # type: ignore[union-attr]
             logger.info(
                 "Serving on http://%s:%s",
                 self.server.effective_host,  # type: ignore[union-attr]
-                self.server.effective_port,  # type: ignore[union-attr]
+                port,
             )
 
+            _configure_browser_debugging(desired_host, port)
             self._ready.set()
             self.server.run()
 
@@ -514,19 +524,63 @@ def _handle_builtin_file_request(request: BundledFileRequest) -> Response:
         return _text_response(HTTPStatus.INTERNAL_SERVER_ERROR, str(error))
 
 
-@app.route("/<path:pathin>", methods=["GET", "POST"])
-def handle_request(pathin: str) -> Response:
-    if os.environ.get("ANKI_API_HOST") != "0.0.0.0":
-        host = request.headers.get("Host", "").lower()
-        origin = request.headers.get("Origin", "").lower()
-        allowed_hosts = tuple(f"{h}:" for h in _LOCALHOST_HOSTS)
-        if not any(host.startswith(h) for h in allowed_hosts):
-            logger.warning("denied non-local host: %s", host)
+def _configure_browser_debugging(bind_host: str, port: int) -> None:
+    # Keep Qt's 127.0.0.1 origin separate from browsers that cache Basic auth.
+    hosts: set[str] = set()
+    configured_password = os.environ.get("ANKI_DEBUG_PASSWORD") if dev_mode else None
+    password = configured_password
+    if bind_host == "0.0.0.0":
+        password = password or secrets.token_urlsafe(12)
+        for address in QNetworkInterface.allAddresses():
+            if address.toIPv4Address() and not address.isLoopback():
+                hosts.add(f"{address.toString()}:{port}")
+        print(
+            "Remote debugging uses plain HTTP. Use a trusted network and a test profile."
+        )
+        for host in sorted(hosts):
+            print(f"http://{host}/editor/?mode=add")
+        if not configured_password:
+            print(f"Username: anki  Password: {password}", flush=True)
+    if password:
+        hosts.add(f"localhost:{port}")
+    app.config.update(DEBUG_HOSTS=hosts, DEBUG_PASSWORD=password)
+
+
+@app.before_request
+def _check_browser_access() -> Response | None:
+    host = request.headers.get("Host", "").lower()
+    origin = request.headers.get("Origin", "").lower()
+    local = request.remote_addr in ("127.0.0.1", "::1")
+    if host not in app.config.get("DEBUG_HOSTS", ()):
+        if not local or not any(host.startswith(f"{h}:") for h in _LOCALHOST_HOSTS):
             abort(403)
         if origin and not is_localhost_origin(origin):
-            logger.warning("denied non-local origin: %s", origin)
             abort(403)
+        return None
 
+    if host.startswith("localhost:") and not local:
+        abort(403)
+    if origin and origin != f"http://{host}":
+        abort(403)
+    auth = request.authorization
+    if not (
+        auth
+        and auth.type == "basic"
+        and auth.username == "anki"
+        and auth.password
+        and secrets.compare_digest(
+            auth.password.encode(), app.config["DEBUG_PASSWORD"].encode()
+        )
+    ):
+        return Response(
+            status=401, headers={"WWW-Authenticate": 'Basic realm="Anki Debug"'}
+        )
+    flask.g.debug_origin = f"http://{host}"
+    return None
+
+
+@app.route("/<path:pathin>", methods=["GET", "POST"])
+def handle_request(pathin: str) -> Response:
     req = _extract_request(pathin)
     logger.debug("%s /%s", flask.request.method, pathin)
 
@@ -1404,7 +1458,7 @@ _APIKEY = secrets.token_urlsafe(32)
 def _have_api_access() -> bool:
     return (
         request.headers.get("Authorization") == f"Bearer {_APIKEY}"
-        or os.environ.get("ANKI_API_HOST") == "0.0.0.0"
+        or "debug_origin" in flask.g
     )
 
 

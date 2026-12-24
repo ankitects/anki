@@ -227,6 +227,88 @@ class TestMediaFileCSP:
             assert _get_csp(resp) is None
 
 
+class TestBrowserDebugging:
+    origin = "http://192.0.2.1:40000"
+
+    @pytest.fixture
+    def client(self, monkeypatch):
+        monkeypatch.setattr(mediasrv.app, "config", mediasrv.app.config.copy())
+        monkeypatch.delenv("ANKI_DEBUG_PASSWORD", raising=False)
+        monkeypatch.setenv("ANKI_API_HOST", "0.0.0.0")
+        address = mock.Mock()
+        address.toString.return_value = "192.0.2.1"
+        address.isLoopback.return_value = False
+        with mock.patch.object(
+            mediasrv.QNetworkInterface, "allAddresses", return_value=[address]
+        ):
+            mediasrv._configure_browser_debugging("0.0.0.0", 40000)
+        client = mediasrv.app.test_client()
+        client.environ_base["REMOTE_ADDR"] = "192.0.2.2"
+        return client
+
+    @pytest.mark.parametrize("auth", [None, ("anki", "wrong")])
+    def test_challenges_page_and_api_requests(self, client, auth) -> None:
+        for response in (
+            client.get("/editor/", base_url=self.origin, auth=auth),
+            client.post("/_anki/newNote", base_url=self.origin, auth=auth),
+        ):
+            assert response.status_code == 401
+            assert response.www_authenticate.type == "basic"
+
+    @pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "unknown.test"])
+    def test_remote_client_cannot_claim_local_or_unknown_host(
+        self, client, host
+    ) -> None:
+        assert client.get(f"http://{host}:40000/editor/").status_code == 403
+
+    def test_editor_csp_uses_lan_origin(self, client, monkeypatch) -> None:
+        mw = mock.Mock()
+        mw.mediaServer.getPort.return_value = 40000
+        monkeypatch.setattr(mediasrv.aqt, "mw", mw, raising=False)
+        monkeypatch.setattr(mediasrv, "_builtin_data", lambda path: b"<html></html>")
+
+        response = client.get(
+            "/editor/",
+            base_url=self.origin,
+            auth=("anki", mediasrv.app.config["DEBUG_PASSWORD"]),
+        )
+
+        assert response.status_code == 200
+        directives = _csp_directives(response.headers["Content-Security-Policy"])
+        assert directives["base-uri"] == self.origin
+        for path in ("_anki", "_app", "_addons"):
+            assert f"{self.origin}/{path}/" in directives["script-src"].split()
+
+    def test_authenticated_api_requires_matching_origin(
+        self, client, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(mediasrv, "_extract_request", lambda path: lambda: b"ok")
+
+        def post(origin):
+            return client.post(
+                "/_anki/newNote",
+                base_url=self.origin,
+                auth=("anki", mediasrv.app.config["DEBUG_PASSWORD"]),
+                headers={"Origin": origin},
+                content_type="application/binary",
+            )
+
+        assert post("http://unknown.test:40000").status_code == 403
+        assert post(self.origin).data == b"ok"
+
+    def test_qt_still_requires_bearer_token(self, client, monkeypatch) -> None:
+        monkeypatch.setattr(mediasrv.aqt, "mw", mock.Mock(), raising=False)
+        monkeypatch.setattr(mediasrv, "_extract_request", lambda path: lambda: b"ok")
+        client.environ_base["REMOTE_ADDR"] = "127.0.0.1"
+        url = "http://127.0.0.1:40000/_anki/newNote"
+        assert client.post(url, content_type="application/binary").status_code == 403
+        headers = {"Authorization": f"Bearer {mediasrv._APIKEY}"}
+        assert (
+            client.post(url, headers=headers, content_type="application/binary").data
+            == b"ok"
+        )
+
+
 class TestCheckDynamicRequestPermissions:
     """A missing Content-type header must abort(403), not raise KeyError."""
 

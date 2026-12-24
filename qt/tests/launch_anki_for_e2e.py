@@ -90,12 +90,7 @@ def main() -> int:
             "ANKI_BASE": str(base),
             "ANKI_API_PORT": str(MEDIASRV_PORT),
             "ANKI_SINGLE_INSTANCE_KEY": f"anki-e2e-{base.name}",
-            # Documented testing escape: makes _have_api_access() return True
-            # for all /_anki/* requests so external clients (Playwright's own
-            # Chromium) can hit the API without injecting Authorization
-            # headers. Side effect: mediasrv binds to all interfaces. Tolerable
-            # on a dev machine; do not enable in shared environments.
-            "ANKI_API_HOST": "0.0.0.0",
+            "ANKI_API_HOST": "127.0.0.1",
             "ANKIDEV": "1",
             "PYTHONPYCACHEPREFIX": str(REPO_ROOT / "out" / "pycache"),
             "RUST_BACKTRACE": "1",
