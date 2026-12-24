@@ -60,6 +60,10 @@ pub(crate) struct UndoManager {
     mode: UndoMode,
     current_step: Option<UndoableOp>,
     counter: usize,
+    // Set when the current operation is transact_no_undo. Both queues
+    // clear only when that operation succeeds, so a failure preserves
+    // the undo history that the rollback leaves valid.
+    clear_queues_on_end: bool,
 }
 
 impl UndoManager {
@@ -70,13 +74,10 @@ impl UndoManager {
     }
 
     fn begin_step(&mut self, op: Option<Op>) {
-        if op.is_none() {
-            self.undo_steps.clear();
-            self.redo_steps.clear();
-        } else if self.mode == UndoMode::NormalOp {
-            // a normal op clears the redo queue
-            self.redo_steps.clear();
-        }
+        // Queue clearing is deferred to end_step, so that a failed
+        // operation does not destroy undo/redo history that the
+        // database rollback leaves valid.
+        self.clear_queues_on_end = op.is_none();
         self.current_step = op.map(|op| UndoableOp {
             kind: op,
             timestamp: TimestampSecs::now(),
@@ -89,6 +90,14 @@ impl UndoManager {
     }
 
     fn end_step(&mut self, skip_undo: bool) {
+        if self.clear_queues_on_end {
+            self.undo_steps.clear();
+            self.redo_steps.clear();
+            self.clear_queues_on_end = false;
+        } else if self.mode == UndoMode::NormalOp {
+            // a successful normal op clears the redo queue
+            self.redo_steps.clear();
+        }
         if let Some(step) = self.current_step.take() {
             if step.has_changes() && !skip_undo {
                 if self.mode == UndoMode::Undoing {
@@ -99,6 +108,34 @@ impl UndoManager {
                 }
             }
         }
+    }
+
+    /// Drop the current step after a failed transaction, preserving
+    /// prior undo and redo steps and restoring the counter captured
+    /// before the operation began. A trailing empty custom step is
+    /// also dropped: it was registered for the operation that just
+    /// failed, and the merge that would have filled it never happens,
+    /// so undo status returns to what it was before the custom entry.
+    fn abort_step(&mut self, counter_before: usize) {
+        self.current_step = None;
+        self.clear_queues_on_end = false;
+        self.counter = counter_before;
+        if let Some(step) = self.undo_steps.front() {
+            if matches!(step.kind, Op::Custom(_))
+                && step.changes.is_empty()
+                && step.counter == counter_before
+            {
+                self.counter = counter_before.saturating_sub(1);
+                self.undo_steps.pop_front();
+            }
+        }
+    }
+
+    fn discard_queues(&mut self) {
+        self.undo_steps.clear();
+        self.redo_steps.clear();
+        self.current_step = None;
+        self.clear_queues_on_end = false;
     }
 
     fn can_undo(&self) -> Option<&Op> {
@@ -162,8 +199,13 @@ impl UndoManager {
     /// Start a new step with a custom name, and return its associated
     /// counter value, which can be used with `merge_undoable_ops`.
     fn add_custom_step(&mut self, name: String) -> usize {
+        // Registering the entry alone should not clear redo. The next
+        // successful operation clears it, and if that operation fails
+        // the entry is dropped by abort_step with redo intact.
+        let redo_steps = std::mem::take(&mut self.redo_steps);
         self.begin_step(Some(Op::Custom(name)));
         self.end_step(false);
+        self.redo_steps = redo_steps;
         self.counter
     }
 }
@@ -226,7 +268,19 @@ impl Collection {
     }
 
     pub(crate) fn discard_undo_and_study_queues(&mut self) {
-        self.state.undo.begin_step(None);
+        self.state.undo.discard_queues();
+        self.clear_study_queues();
+    }
+
+    pub(crate) fn undo_counter(&self) -> usize {
+        self.state.undo.counter
+    }
+
+    /// Undo-state cleanup after a failed transaction. Prior undo and
+    /// redo history is preserved. Study queues still clear, as they
+    /// can be stale after rollback.
+    pub(crate) fn abort_undoable_operation(&mut self, counter_before: usize) {
+        self.state.undo.abort_step(counter_before);
         self.clear_study_queues();
     }
 
@@ -539,6 +593,113 @@ mod test {
         );
         assert!(out.changes.had_change());
 
+        Ok(())
+    }
+
+    fn col_with_saved_edit() -> Result<(Collection, CardId)> {
+        let mut col = Collection::new();
+        let mut card = Card {
+            interval: 1,
+            ..Default::default()
+        };
+        col.add_card(&mut card).unwrap();
+        let cid = card.id;
+        col.transact(Op::UpdateCard, |col| {
+            col.get_and_update_card(cid, |card| {
+                card.interval = 2;
+                Ok(())
+            })
+        })?;
+        Ok((col, cid))
+    }
+
+    #[test]
+    fn failed_transact_preserves_undo_and_counter() -> Result<()> {
+        let (mut col, cid) = col_with_saved_edit()?;
+        let before = col.undo_status();
+        assert_eq!(before.undo, Some(Op::UpdateCard));
+
+        // a failing operation that already wrote before erroring
+        let res: Result<()> = col
+            .transact(Op::UpdateCard, |col| -> Result<()> {
+                col.get_and_update_card(cid, |card| {
+                    card.interval = 3;
+                    Ok(())
+                })?;
+                Err(AnkiError::Interrupted)
+            })
+            .map(|_| ());
+        assert!(res.is_err());
+
+        // the write rolled back, and undo status is untouched
+        assert_eq!(col.storage.get_card(cid)?.unwrap().interval, 2);
+        let after = col.undo_status();
+        assert_eq!(after.undo, before.undo);
+        assert_eq!(after.redo, before.redo);
+        assert_eq!(after.last_step, before.last_step);
+
+        // the prior edit can still be undone
+        col.undo()?;
+        assert_eq!(col.storage.get_card(cid)?.unwrap().interval, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_update_cards_after_custom_step_restores_prior_status() -> Result<()> {
+        let (mut col, cid) = col_with_saved_edit()?;
+        let before = col.undo_status();
+
+        col.add_custom_undo_step("advance".to_string());
+        let valid = col.storage.get_card(cid)?.unwrap();
+        let mut invalid = valid.clone();
+        invalid.id = CardId(-1);
+        assert!(col
+            .update_cards_maybe_undoable(vec![valid, invalid], true)
+            .is_err());
+
+        // identical to the state before the custom entry was registered
+        let after = col.undo_status();
+        assert_eq!(after.undo, before.undo);
+        assert_eq!(after.redo, before.redo);
+        assert_eq!(after.last_step, before.last_step);
+        assert_eq!(col.storage.get_card(cid)?.unwrap().interval, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_transact_preserves_redo() -> Result<()> {
+        let (mut col, cid) = col_with_saved_edit()?;
+        col.undo()?;
+        let before = col.undo_status();
+        assert_eq!(before.redo, Some(Op::UpdateCard));
+
+        let res: Result<()> = col
+            .transact(Op::UpdateCard, |_col| -> Result<()> { Err(AnkiError::Interrupted) })
+            .map(|_| ());
+        assert!(res.is_err());
+
+        let after = col.undo_status();
+        assert_eq!(after.undo, before.undo);
+        assert_eq!(after.redo, before.redo);
+        assert_eq!(after.last_step, before.last_step);
+
+        col.redo()?;
+        assert_eq!(col.storage.get_card(cid)?.unwrap().interval, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_transact_no_undo_preserves_queues() -> Result<()> {
+        let (mut col, _cid) = col_with_saved_edit()?;
+        let before = col.undo_status();
+
+        let res: Result<()> = col.transact_no_undo(|_col| -> Result<()> { Err(AnkiError::Interrupted) });
+        assert!(res.is_err());
+
+        let after = col.undo_status();
+        assert_eq!(after.undo, before.undo);
+        assert_eq!(after.redo, before.redo);
+        assert_eq!(after.last_step, before.last_step);
         Ok(())
     }
 
