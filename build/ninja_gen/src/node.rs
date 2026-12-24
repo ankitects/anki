@@ -18,7 +18,6 @@ use crate::input::BuildInput;
 
 pub fn node_archive(platform: Platform) -> OnlineArchive {
     match platform {
-        Platform::OpenBSDX64 => panic!("Set NODE_BINARY to a native OpenBSD Node executable"),
         Platform::LinuxX64 => OnlineArchive {
             url: "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz",
             sha256: "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
@@ -43,6 +42,7 @@ pub fn node_archive(platform: Platform) -> OnlineArchive {
             url: "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-arm64.zip",
             sha256: "41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a",
         },
+        Platform::OpenBSDX64 => panic!("Set NODE_BINARY to a native OpenBSDX64 Node executable"),
     }
 }
 

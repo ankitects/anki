@@ -25,6 +25,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let release_info = fetch_node_release_info()?;
     let new_text = generate_node_archive_function(&release_info)?;
     update_node_text(&new_text)?;
+    update_node_version_file(release_info.version)?;
     println!("Node.js archive function updated successfully!");
     Ok(())
 }
@@ -178,6 +179,7 @@ fn generate_node_archive_function(release: &NodeRelease) -> Result<String, Box<d
             .into());
         }
     }
+    platform_blocks.push("        Platform::OpenBSDX64 => panic!(\"Set NODE_BINARY to a native OpenBSDX64 Node executable\"),".into());
 
     let function = format!(
         "pub fn node_archive(platform: Platform) -> OnlineArchive {{\n    match platform {{\n{}\n    }}\n}}",
@@ -216,6 +218,20 @@ fn write_node_rs(content: &str) -> Result<(), Box<dyn Error>> {
         std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "CARGO_MANIFEST_DIR not set")?;
     let path = Path::new(&manifest_dir).join("src").join("node.rs");
     fs::write(path, content)?;
+    Ok(())
+}
+
+fn update_node_version_file(version: String) -> Result<(), Box<dyn Error>> {
+    let manifest_dir =
+        std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "CARGO_MANIFEST_DIR not set")?;
+    let path = Path::new(&manifest_dir)
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join(".node-version");
+    println!("Writing to {}", path.display());
+    fs::write(path, format!("{version}\n"))?;
     Ok(())
 }
 
