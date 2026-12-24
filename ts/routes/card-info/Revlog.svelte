@@ -72,7 +72,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
             reviewKindClass: reviewKindClass(entry),
             rating: entry.buttonChosen,
             ratingClass: ratingClass(entry),
-            interval: timeSpan(entry.interval),
+            interval: timeSpan(Number(entry.interval)),
             ease: formatEaseOrDifficulty(entry.ease),
             takenSecs: timeSpan(entry.takenSecs, true),
             elapsedTime,
