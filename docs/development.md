@@ -77,8 +77,11 @@ If Anki fails to start, you may need to install [extra libraries](https://anki.m
 
 ### Debugging web pages on a phone
 
-On a trusted network, start Anki with `ANKI_API_HOST=0.0.0.0 just run`. Open the URL for your computer's LAN address on
+Start Anki with `ANKI_API_HOST=0.0.0.0 just run`. Open the URL for your computer's LAN address on
 the phone. Enter `anki` and the session password printed in the terminal.
+
+**Warning**: Use a test profile on a trusted network. Anki sends credentials and data over plain HTTP
+without encryption. Anyone who signs in gets full access to Anki's API.
 
 ## Running tests/checks
 
