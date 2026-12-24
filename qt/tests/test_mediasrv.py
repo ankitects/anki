@@ -261,6 +261,24 @@ class TestBrowserDebugging:
     ) -> None:
         assert client.get(f"http://{host}:40000/editor/").status_code == 403
 
+    def test_editor_csp_uses_lan_origin(self, client, monkeypatch) -> None:
+        mw = mock.Mock()
+        mw.mediaServer.getPort.return_value = 40000
+        monkeypatch.setattr(mediasrv.aqt, "mw", mw, raising=False)
+        monkeypatch.setattr(mediasrv, "_builtin_data", lambda path: b"<html></html>")
+
+        response = client.get(
+            "/editor/",
+            base_url=self.origin,
+            auth=("anki", mediasrv.app.config["DEBUG_PASSWORD"]),
+        )
+
+        assert response.status_code == 200
+        directives = _csp_directives(response.headers["Content-Security-Policy"])
+        assert directives["base-uri"] == self.origin
+        for path in ("_anki", "_app", "_addons"):
+            assert f"{self.origin}/{path}/" in directives["script-src"].split()
+
     def test_authenticated_api_requires_matching_origin(
         self, client, monkeypatch
     ) -> None:
