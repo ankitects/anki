@@ -71,12 +71,13 @@ jobs:
         if: steps.non-doc-changes.outputs.any_changed == 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 #v7.1.0
         with:
-          node-version: '20'
+          node-version-file: ".node-version"
 
       - name: Install JS dependencies
         if: steps.non-doc-changes.outputs.any_changed == 'true'
         run: |
-          corepack enable
+          npm install --global corepack@0.37.0
+          corepack enable yarn
           yarn install --immutable
 
       - name: Run minilints
@@ -99,11 +100,6 @@ jobs:
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 #v10.3.3
         with:
           version-file: ".tool-versions"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 #v7.1.0
-        with:
-          node-version: '20'
 
       - name: Install n2
         run: tools/install-n2
@@ -176,6 +172,9 @@ jobs:
 
       - name: Build
         run: just build
+
+      - name: Add bundled Node.js to PATH
+        run: echo "$GITHUB_WORKSPACE/out/extracted/node/bin" >> "$GITHUB_PATH"
 
       - name: Lint and test
         env:

@@ -38,7 +38,7 @@
         "@types/jqueryui": "^1.12.24",
         "@types/lodash-es": "^4.17.4",
         "@types/marked": "^5.0.0",
-        "@types/node": "^22",
+        "@types/node": "^26",
         "@typescript-eslint/eslint-plugin": "^5.60.1",
         "@typescript-eslint/parser": "^5.60.1",
         "@vitest/coverage-v8": "4.1.11",
