@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import wave
 from pathlib import Path
+from threading import Event
 from unittest.mock import MagicMock
 
 import pytest
@@ -124,11 +125,24 @@ def test_mpvmanager_can_play_generated_wav(
     monkeypatch.setattr(
         MpvManager, "default_argv", MpvManager.default_argv + ["--ao=null", "--vo=null"]
     )
-    manager = MpvManager(tmp_path, tmp_path, taskman)
+    loaded = Event()
+    completed = Event()
+
+    def on_done() -> None:
+        if loaded.is_set():
+            completed.set()
+
+    manager = MpvManager(str(tmp_path), str(tmp_path), taskman)
     try:
-        manager.play(SoundOrVideoTag(filename=str(generated_wav.name)), lambda: None)
+        manager.register_callback("file-loaded", loaded.set)
+        manager.play(SoundOrVideoTag(filename=generated_wav.name), on_done)
+        assert loaded.wait(timeout=10), "mpv did not load the generated WAV"
+        assert completed.wait(timeout=10), (
+            "mpv did not finish playing the generated WAV"
+        )
     finally:
         manager.close()
+    assert not manager.is_running()
 
 
 @pytest.mark.skipif(is_lin, reason="mpv is not bundled for Linux")
