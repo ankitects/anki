@@ -39,6 +39,21 @@ static MATHJAX: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// An elided cloze, as written by [reveal_cloze()], in a place where TeX could
+/// read its opening bracket as the start of an optional argument.
+static ELIDED_CLOZE_AS_ARGUMENT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?x)
+            (
+                (?:\\begin\{[^{}]*\}|\\\\|\\sqrt)
+                (?:\s|<[^>]*>)*
+                <span\ class="cloze"\ data-cloze="[^"]*"\ data-ordinal="[^"]*">
+            )
+            \["#,
+    )
+    .unwrap()
+});
+
 mod mathjax_caps {
     pub const OPENING_TAG: usize = 1;
     pub const INNER_TEXT: usize = 2;
@@ -545,11 +560,16 @@ pub(crate) fn strip_clozes(text: &str) -> Cow<'_, str> {
 
 fn strip_html_inside_mathjax(text: &str) -> Cow<'_, str> {
     MATHJAX.replace_all(text, |caps: &Captures| -> String {
+        // The braces are only added where they are needed, as they would be
+        // shown inside of \text{}.
+        let inner_text = ELIDED_CLOZE_AS_ARGUMENT.replace_all(
+            caps.get(mathjax_caps::INNER_TEXT).unwrap().as_str(),
+            "$1{[}",
+        );
         format!(
             "{}{}{}",
             caps.get(mathjax_caps::OPENING_TAG).unwrap().as_str(),
-            strip_html_preserving_entities(caps.get(mathjax_caps::INNER_TEXT).unwrap().as_str())
-                .as_ref(),
+            strip_html_preserving_entities(&inner_text).as_ref(),
             caps.get(mathjax_caps::CLOSING_TAG).unwrap().as_str()
         )
     })
@@ -718,6 +738,53 @@ mod test {
         assert_eq!(
             strip_html_inside_mathjax(r"\(<foo>&lt;&gt;</foo>\)"),
             r"\(&lt;&gt;\)"
+        );
+    }
+
+    #[test]
+    fn elided_cloze_inside_mathjax_is_not_an_optional_argument() {
+        let render = |text, question| {
+            strip_html(&strip_html_inside_mathjax(&reveal_cloze_text(
+                text, 1, question,
+            )))
+            .into_owned()
+        };
+
+        let text = r"\[\begin{aligned} {{c1::a}} &= b \end{aligned}\]";
+        assert_eq!(
+            render(text, true),
+            r"\[\begin{aligned} {[}...] &= b \end{aligned}\]"
+        );
+        assert_eq!(
+            render(text, false),
+            r"\[\begin{aligned} a &= b \end{aligned}\]"
+        );
+
+        // hints, and quotes in the hidden text
+        assert_eq!(
+            render(r#"\(\sqrt {{c1::\text{"a"}::hint}}\)"#, true),
+            r"\(\sqrt {[}hint]\)"
+        );
+        // after a line break, and with HTML in between
+        assert_eq!(
+            render(
+                r"\[\begin{gathered}<br>{{c1::a}} \\ <b>{{c1::b}}</b> \end{gathered}\]",
+                true
+            ),
+            r"\[\begin{gathered}{[}...] \\ {[}...] \end{gathered}\]"
+        );
+        // the braces would be shown inside of \text{}, and break \left
+        assert_eq!(
+            render(
+                r"\(\frac{\text{ {{c1::mass}} }}{V} \left{{c1::(}} x \right)\)",
+                true
+            ),
+            r"\(\frac{\text{ [...] }}{V} \left[...] x \right)\)"
+        );
+        // brackets typed by the user, and clozes outside of MathJax, are kept
+        assert_eq!(
+            render(r"{{c1::a}} \(\sqrt[3]{x} {{c2::[b]}}\)", true),
+            r"[...] \(\sqrt[3]{x} [b]\)"
         );
     }
 
