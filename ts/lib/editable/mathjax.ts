@@ -81,7 +81,13 @@ export function unescapeSomeEntities(value: string): string {
 }
 
 function revealClozeAnswers(input: string): string {
-    // one-line version of regex in cloze.rs
-    const regex = /\{\{c(\d+)::(.*?)(?:::(.*?))?\}\}/gis;
-    return input.replace(regex, "[$2]");
+    // the first group is a place where the opening bracket could be read as the
+    // start of an optional argument, the rest is a one-line version of the regex
+    // in cloze.rs
+    const regex = /((?:\\begin\{[^{}]*\}|\\\\|\\sqrt)\s*)?\{\{c(\d+)::(.*?)(?:::(.*?))?\}\}/gis;
+    return input.replace(
+        regex,
+        (_match, command: string | undefined, _ord, answer: string) =>
+            command === undefined ? `[${answer}]` : `${command}{[}${answer}]`,
+    );
 }
