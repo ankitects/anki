@@ -146,7 +146,7 @@ or
 Alternatively, you can use the [find and replace](../browsing) feature
 in the browse screen to update all the fields at once. If each field
 contains text like "myaudio", and you wish to make it play a sound,
-you’d search for (.\*) and replace it with "\[sound:\\1.mp3\]", with the
+you’d search for `(.*)` and replace it with `[sound:${1}.mp3]`, with the
 **regular expressions** option enabled.
 
 When importing a text file with these references, you must make sure to
