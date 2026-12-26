@@ -11,6 +11,7 @@ mod config;
 pub(crate) mod dbproxy;
 mod error;
 mod github;
+mod http_clients;
 mod i18n;
 mod import_export;
 mod media;
@@ -26,11 +27,11 @@ use std::thread::JoinHandle;
 
 use futures::future::AbortHandle;
 use prost::Message;
-use reqwest::Client;
 use tokio::runtime;
 use tokio::runtime::Runtime;
 
 use crate::backend::dbproxy::db_command_bytes;
+use crate::backend::http_clients::HttpClients;
 use crate::backend::sync::SyncState;
 use crate::prelude::*;
 use crate::progress::Progress;
@@ -59,7 +60,7 @@ pub struct BackendInner {
     state: Mutex<BackendState>,
     backup_task: Mutex<Option<JoinHandle<Result<()>>>>,
     media_sync_task: Mutex<Option<JoinHandle<Result<()>>>>,
-    web_client: Mutex<Option<Client>>,
+    http_clients: Mutex<HttpClients>,
 }
 
 #[derive(Default)]
@@ -94,7 +95,7 @@ impl Backend {
             state: Mutex::new(BackendState::default()),
             backup_task: Mutex::new(None),
             media_sync_task: Mutex::new(None),
-            web_client: Mutex::new(None),
+            http_clients: Mutex::new(HttpClients::default()),
         }))
     }
 
@@ -137,48 +138,6 @@ impl Backend {
                     .unwrap()
             })
             .handle()
-            .clone()
-    }
-
-    #[cfg(feature = "rustls")]
-    fn set_custom_certificate_inner(&self, cert_str: String) -> Result<()> {
-        use std::io::Cursor;
-        use std::io::Read;
-
-        use reqwest::Certificate;
-
-        let mut web_client = self.web_client.lock().unwrap();
-
-        if cert_str.is_empty() {
-            let _ = web_client.insert(Client::builder().http1_only().build().unwrap());
-            return Ok(());
-        }
-
-        if rustls_pemfile::read_all(Cursor::new(cert_str.as_bytes()).by_ref()).count() != 1 {
-            return Err(AnkiError::InvalidCertificateFormat);
-        }
-
-        if let Ok(certificate) = Certificate::from_pem(cert_str.as_bytes()) {
-            if let Ok(new_client) = Client::builder()
-                .use_rustls_tls()
-                .add_root_certificate(certificate)
-                .http1_only()
-                .build()
-            {
-                let _ = web_client.insert(new_client);
-                return Ok(());
-            }
-        }
-
-        Err(AnkiError::InvalidCertificateFormat)
-    }
-
-    fn web_client(&self) -> Client {
-        // currently limited to http1, as nginx doesn't support http2 proxies
-        let mut web_client = self.web_client.lock().unwrap();
-
-        web_client
-            .get_or_insert_with(|| Client::builder().http1_only().build().unwrap())
             .clone()
     }
 
