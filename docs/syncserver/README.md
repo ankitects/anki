@@ -74,7 +74,7 @@ If the image you are using was built with `Dockerfile` you can specify the
 `PUID` and `PGID` env variables for the user and group id of the process that
 will run the anki-sync-server process. This is valuable when you want the files
 written and read from the `/anki_data` volume to belong to a particular
-user/group e.g. to access it from the host or another container. Note the the
+user/group e.g. to access it from the host or another container. Note that the
 ids chosen for `PUID` and `PGID` must not already be in use inside the
 container (1000 and above is fine). For example add `-e "PUID=1050"` and `-e
 "PGID=1050"` to the above command.
