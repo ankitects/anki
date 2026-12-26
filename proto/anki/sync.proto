@@ -24,6 +24,18 @@ service BackendSyncService {
   rpc FullUploadOrDownload(FullUploadOrDownloadRequest) returns (generic.Empty);
   rpc AbortSync(generic.Empty) returns (generic.Empty);
   rpc SetCustomCertificate(generic.String) returns (generic.Bool);
+  // Sets the certificate to present to servers that ask for one, or clears it if
+  // both fields are empty. Returns false if the certificate or key can't be used,
+  // in which case the previous certificate is kept. Like SetCustomCertificate,
+  // this is only supported in rustls builds.
+  rpc SetClientCertificate(SetClientCertificateRequest) returns (generic.Bool);
+}
+
+message SetClientCertificateRequest {
+  // PEM. Any intermediate certificates should follow the client certificate.
+  string certificate = 1;
+  // Unencrypted PEM.
+  string private_key = 2;
 }
 
 message SyncAuth {

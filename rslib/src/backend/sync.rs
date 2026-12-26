@@ -164,6 +164,16 @@ impl crate::services::BackendSyncService for Backend {
         #[cfg(not(feature = "rustls"))]
         return Ok(false.into());
     }
+
+    fn set_client_certificate(
+        &self,
+        _input: anki_proto::sync::SetClientCertificateRequest,
+    ) -> Result<anki_proto::generic::Bool> {
+        #[cfg(feature = "rustls")]
+        return Ok(self.set_client_certificate_inner(_input).is_ok().into());
+        #[cfg(not(feature = "rustls"))]
+        return Ok(false.into());
+    }
 }
 
 impl Backend {

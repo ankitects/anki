@@ -131,6 +131,7 @@ tar = "0.4.46"
 tempfile = "3.20.0"
 termcolor = "1.4.1"
 tokio = { version = "1.51.6", features = ["fs", "rt-multi-thread", "macros", "signal"] }
+tokio-rustls = { version = "0.26.2", default-features = false, features = ["ring", "tls12"] }
 tokio-util = { version = "0.7.15", features = ["io"] }
 tower-http = { version = "0.7.1", features = ["trace"] }
 tracing = { version = "0.1.41", features = ["max_level_trace", "release_max_level_debug"] }

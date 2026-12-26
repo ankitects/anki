@@ -39,6 +39,7 @@ syn.workspace = true
 [dev-dependencies]
 async-stream.workspace = true
 reqwest = { workspace = true, features = ["native-tls"] }
+tokio-rustls.workspace = true
 wiremock.workspace = true
 
 [dependencies]

@@ -126,6 +126,7 @@ dependencies = [
  "syn 3.0.6",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tower-http 0.7.1",
  "tracing",
