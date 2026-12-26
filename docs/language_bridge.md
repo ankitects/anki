@@ -14,7 +14,7 @@ Anki's codebase uses three layers.
 2. The Python layer and
 3. The core Rust layer.
 
-Each layer can can makes RPC (Remote Procedure Call) to the layers below it. While it should be avoided, Python can also invoke Typescript functions. The Rust layers never make calls to the other layers. Note that it can make RPC to AnkiWeb and other servers, which is out of scope of this document.
+Each layer can make RPCs (Remote Procedure Calls) to the layers below it. While it should be avoided, Python can also invoke Typescript functions. The Rust layers never make calls to the other layers. Note that it can make RPC to AnkiWeb and other servers, which is out of scope of this document.
 
 In this document we'll provide examples of bridge between languages, explaining:
 
