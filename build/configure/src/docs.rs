@@ -1,4 +1,4 @@
-// Copyright: Ankitects Pty Ltd and contributors
+// Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 use anyhow::Result;
 use ninja_gen::docs::cog_render;
@@ -52,6 +52,7 @@ fn check_cog(build: &mut Build) -> Result<()> {
         "docs",
         inputs![glob!["docs/*.md"], glob!["docs-site/*.mdx"],],
         inputs![
+            glob!["docs-site/developers/**/*.mdx"],
             "pylib/tools/genhooks.py",
             "tools/mintlify_hooks.py",
             "tools/auto_update_untranslated.py",
