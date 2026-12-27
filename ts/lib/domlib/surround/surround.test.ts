@@ -282,6 +282,97 @@ describe("skips over empty elements", () => {
     });
 });
 
+describe("surround next to existing bold", () => {
+    test("extends bold containing a line break", () => {
+        const body = p("<b>A<br>B</b>C");
+        const range = new Range();
+        range.selectNodeContents(body.lastChild!);
+
+        const surroundedRange = surround(range, body, easyBold);
+
+        expect(body).toHaveProperty("innerHTML", "<b>A<br>BC</b>");
+        expect(surroundedRange.toString()).toEqual("C");
+    });
+
+    test("extends nested bold elements when the selection is inside the text", () => {
+        const body = p("111<b>222<b>333<b>444</b></b></b>555");
+        const range = new Range();
+        range.selectNodeContents(body.lastChild!);
+
+        const surroundedRange = surround(range, body, easyBold);
+
+        expect(body).toHaveProperty("innerHTML", "111<b>222333444555</b>");
+        expect(surroundedRange.toString()).toEqual("555");
+    });
+
+    test("extends bold when only part of the following text is selected", () => {
+        const body = p("<b>A<br>B</b>CD");
+        const range = new Range();
+        range.setStart(body.lastChild!, 0);
+        range.setEnd(body.lastChild!, 1);
+
+        const surroundedRange = surround(range, body, easyBold);
+
+        expect(body).toHaveProperty("innerHTML", "<b>A<br>BC</b>D");
+        expect(surroundedRange.toString()).toEqual("C");
+    });
+
+    test("joins bold on both sides of the selection", () => {
+        const body = p("<b>A<br>B</b>C<b>D<br>E</b>");
+        const range = new Range();
+        range.selectNodeContents(body.childNodes[1]);
+
+        const surroundedRange = surround(range, body, easyBold);
+
+        expect(body).toHaveProperty("innerHTML", "<b>A<br>BCD<br>E</b>");
+        expect(surroundedRange.toString()).toEqual("C");
+    });
+
+    test("extends bold after moving above an inline element", () => {
+        const body = p("<b>A<br>B</b><span>C</span>");
+        const range = new Range();
+        range.selectNodeContents(body.lastChild!.firstChild!);
+
+        const surroundedRange = surround(range, body, easyBold);
+
+        expect(body).toHaveProperty("innerHTML", "<b>A<br>B<span>C</span></b>");
+        expect(surroundedRange.toString()).toEqual("C");
+    });
+
+    test("extends bold inside an inline element", () => {
+        const body = p("<span><b>A<br>B</b>C</span>");
+        const range = new Range();
+        range.selectNodeContents(body.firstChild!.lastChild!);
+
+        const surroundedRange = surround(range, body, easyBold);
+
+        expect(body).toHaveProperty("innerHTML", "<b><span>A<br>BC</span></b>");
+        expect(surroundedRange.toString()).toEqual("C");
+    });
+
+    test("extends bold inside a block element without leaving it", () => {
+        const body = p("<div><b>A<br>B</b>C</div><b>D</b>");
+        const range = new Range();
+        range.selectNodeContents(body.firstChild!.lastChild!);
+
+        const surroundedRange = surround(range, body, easyBold);
+
+        expect(body).toHaveProperty("innerHTML", "<div><b>A<br>BC</b></div><b>D</b>");
+        expect(surroundedRange.toString()).toEqual("C");
+    });
+
+    test("bolds the selection after an empty bold element", () => {
+        const body = p("<b></b>AB<i>C</i>");
+        const range = new Range();
+        range.selectNodeContents(body.childNodes[1]);
+
+        const surroundedRange = surround(range, body, easyBold);
+
+        expect(body).toHaveProperty("innerHTML", "<b>AB</b><i>C</i>");
+        expect(surroundedRange.toString()).toEqual("AB");
+    });
+});
+
 // TODO
 // describe("special cases when surrounding within range.commonAncestor", () => {
 //     // these are not vital but rather define how the algorithm works in edge cases

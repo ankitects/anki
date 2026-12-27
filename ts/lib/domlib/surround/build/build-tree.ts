@@ -30,19 +30,10 @@ function buildFromElement<T>(
     }
 
     if (match.shouldRemove()) {
-        const parent = element.parentElement!;
-        const childIndex = Array.prototype.indexOf.call(parent.childNodes, element);
-
         for (const child of children) {
-            if (child instanceof FormattingNode) {
-                if (child.hasMatchHoles) {
-                    child.matchLeaves.push(match);
-                    child.hasMatchHoles = false;
-                }
-
-                child.range.parent = parent;
-                child.range.startIndex += childIndex;
-                child.range.endIndex += childIndex;
+            if (child instanceof FormattingNode && child.hasMatchHoles) {
+                child.matchLeaves.push(match);
+                child.hasMatchHoles = false;
             }
         }
 

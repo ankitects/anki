@@ -153,3 +153,28 @@ describe("with two double nested and one single nested", () => {
         expect(surroundedRange.toString()).toEqual("aaabbb");
     });
 });
+
+describe("unsurround next to existing bold", () => {
+    test("removes bold only from the selection", () => {
+        const body = p("<b>A<br>B</b><b>CDE</b>");
+        const range = new Range();
+        range.setStart(body.lastChild!.firstChild!, 1);
+        range.setEnd(body.lastChild!.firstChild!, 2);
+
+        const surroundedRange = unsurround(range, body, easyBold);
+
+        expect(body).toHaveProperty("innerHTML", "<b>A<br>BC</b>D<b>E</b>");
+        expect(surroundedRange.toString()).toEqual("D");
+    });
+
+    test("leaves text which is not bold unchanged", () => {
+        const body = p("<b>A<br>B</b>C");
+        const range = new Range();
+        range.selectNodeContents(body.lastChild!);
+
+        const surroundedRange = unsurround(range, body, easyBold);
+
+        expect(body).toHaveProperty("innerHTML", "<b>A<br>B</b>C");
+        expect(surroundedRange.toString()).toEqual("C");
+    });
+});
