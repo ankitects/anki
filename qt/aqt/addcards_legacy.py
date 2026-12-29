@@ -34,6 +34,43 @@ from aqt.utils import (
 )
 
 
+def _copy_fields(old_note: Note, new_note: Note) -> None:
+    """Copy non-empty fields into a note of a different or modified notetype.
+
+    If the notetype was modified, fields are matched by their ID first, as they
+    may have been renamed or moved. The rest are matched by name, then by position.
+    """
+    # the old note still has the names and positions from before the change
+    old_fields = {
+        ord: (name, field.get("id"))
+        for name, (ord, field) in old_note._fmap.items()
+        if old_note.fields[ord]
+    }
+    new_fields = {
+        ord: (name, field.get("id")) for name, (ord, field) in new_note._fmap.items()
+    }
+
+    def copy_field(old_ord: int, new_ord: int) -> None:
+        new_note.fields[new_ord] = old_note.fields[old_ord]
+        del old_fields[old_ord]
+        del new_fields[new_ord]
+
+    def copy_matching(
+        key: Callable[[tuple[str, int | None]], str | int | None],
+    ) -> None:
+        new_ords = {key(field): ord for ord, field in new_fields.items()}
+        for old_ord, field in list(old_fields.items()):
+            value = key(field)
+            if value is not None and value in new_ords:
+                copy_field(old_ord, new_ords[value])
+
+    if old_note.mid == new_note.mid:
+        copy_matching(lambda field: field[1])
+    copy_matching(lambda field: field[0])
+    for old_ord, new_ord in list(zip(old_fields, new_fields)):
+        copy_field(old_ord, new_ord)
+
+
 class AddCards(QMainWindow):
     def __init__(self, mw: AnkiQt) -> None:
         super().__init__(None, Qt.WindowType.Window)
@@ -177,33 +214,7 @@ class AddCards(QMainWindow):
         old_note = self.editor.note
         new_note = self._new_note()
         if old_note:
-            old_field_names = list(old_note.keys())
-            new_field_names = list(new_note.keys())
-            copied_field_names = set()
-            for f in new_note.note_type()["flds"]:
-                field_name = f["name"]
-                # copy identical non-empty fields
-                if field_name in old_field_names and old_note[field_name]:
-                    new_note[field_name] = old_note[field_name]
-                    copied_field_names.add(field_name)
-            new_idx = 0
-            for old_idx, old_field_value in enumerate(old_field_names):
-                # skip previously copied identical fields in new note
-                while (
-                    new_idx < len(new_field_names)
-                    and new_field_names[new_idx] in copied_field_names
-                ):
-                    new_idx += 1
-                if new_idx >= len(new_field_names):
-                    break
-                # copy non-empty old fields
-                if (
-                    old_field_value not in copied_field_names
-                    and old_note.fields[old_idx]
-                ):
-                    new_note.fields[new_idx] = old_note.fields[old_idx]
-                    new_idx += 1
-
+            _copy_fields(old_note, new_note)
             new_note.tags = old_note.tags
 
         # and update editor state
