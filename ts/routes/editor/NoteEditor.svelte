@@ -84,6 +84,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
         resetIOImage,
     } from "../image-occlusion/mask-editor";
     import { ChangeTimer } from "#lib/editable/change-timer.js";
+    import { copyFields } from "./copy-fields";
     import { clearableArray } from "./destroyable";
     import DuplicateLink from "./DuplicateLink.svelte";
     import EditorToolbar from "./editor-toolbar";
@@ -308,6 +309,9 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
         note = n;
         clearCodeMirrorHistory();
     }
+
+    // The fields a new note was created with, as its notetype may be modified later
+    const fieldsOfNote = new WeakMap<Note, Notetype_Field[]>();
 
     let reviewerCard: Card | null = null;
 
@@ -721,7 +725,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
         Notetype_Config_Kind,
         StockNotetype_OriginalStockKind,
     } from "@generated/anki/notetypes_pb";
-    import type { Notetype } from "@generated/anki/notetypes_pb";
+    import type { Notetype, Notetype_Field } from "@generated/anki/notetypes_pb";
     import {
         getFieldNames,
         getClozeFieldOrds,
@@ -1083,6 +1087,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
         );
         if (mode === "add") {
             setNote(await newNote({ ntid: notetype.id }));
+            fieldsOfNote.set(note, notetype.fields);
         } else {
             try {
                 let n = await getNote(
@@ -1102,49 +1107,15 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
             note!.tags = originalNote.tags;
         }
         if (copyFromNote) {
-            const oldFieldNames = (
-                await getFieldNames({
-                    ntid: copyFromNote.notetypeId,
-                })
-            ).vals;
-            const newFieldNames = fieldNames;
-            const copiedFieldNames = new Set<string>();
-
-            // Copy identical non-empty fields by name
-            for (const fieldName of newFieldNames) {
-                const oldFieldIndex = oldFieldNames.indexOf(fieldName);
-                const newFieldIndex = newFieldNames.indexOf(fieldName);
-                if (oldFieldIndex >= 0 && copyFromNote.fields[oldFieldIndex]) {
-                    note!.fields[newFieldIndex] = copyFromNote.fields[oldFieldIndex];
-                    copiedFieldNames.add(fieldName);
-                }
-            }
-
-            // Copy remaining non-empty fields by position
-            let newIdx = 0;
-            for (let oldIdx = 0; oldIdx < oldFieldNames.length; oldIdx++) {
-                const oldFieldName = oldFieldNames[oldIdx];
-
-                // Skip previously copied identical fields in new note
-                while (
-                    newIdx < newFieldNames.length &&
-                    copiedFieldNames.has(newFieldNames[newIdx])
-                ) {
-                    newIdx++;
-                }
-                if (newIdx >= newFieldNames.length) {
-                    break;
-                }
-
-                // Copy non-empty old fields
-                if (
-                    !copiedFieldNames.has(oldFieldName) &&
-                    copyFromNote.fields[oldIdx]
-                ) {
-                    note!.fields[newIdx] = copyFromNote.fields[oldIdx];
-                    newIdx++;
-                }
-            }
+            const oldFields =
+                fieldsOfNote.get(copyFromNote) ??
+                (await getNotetype({ ntid: copyFromNote.notetypeId })).fields;
+            note!.fields = copyFields(
+                oldFields,
+                copyFromNote.fields,
+                notetype.fields,
+                copyFromNote.notetypeId === notetype.id,
+            );
             note!.tags = copyFromNote.tags;
         }
         if (stickyFieldsFrom) {
