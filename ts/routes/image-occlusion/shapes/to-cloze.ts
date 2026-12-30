@@ -86,6 +86,25 @@ export function exportShapesToClozeDeletions(occludeInactive: boolean): {
     return { clozes, noteCount };
 }
 
+function hasClozeNumber(object: fabric.Object): boolean {
+    return Number.isInteger(object.ordinal) && object.ordinal > 0;
+}
+
+function shouldExport(object: fabric.Object): boolean {
+    const { width = 0, height = 0 } = object;
+    if (object.fill === "transparent" || !(width > 0 && height > 0)) {
+        return false;
+    }
+    if (width >= 5 && height >= 5) {
+        return true;
+    }
+
+    // Ignore tiny new drags, but keep saved masks when a smaller editor
+    // scales them below the drawing threshold. Groups store numbers on their members.
+    return hasClozeNumber(object)
+        || (object instanceof fabric.Group && object.size() > 0 && object.getObjects().every(hasClozeNumber));
+}
+
 /** Gather all Fabric shapes, and convert them into BaseShapes or
  * BaseShape[]s.
  */
@@ -98,19 +117,17 @@ export function baseShapesFromFabric(): ShapeOrShapes[] {
         : null;
     const objects = canvas.getObjects();
     const boundingBox = getBoundingBoxSize();
-    // filter transparent rectangles
     return objects
         .map((object) => {
+            if (!shouldExport(object)) {
+                return null;
+            }
+
             // If the object is in the active selection containing multiple objects,
             // we need to calculate its x and y coordinates relative to the canvas.
             const parent = selectionContainingMultipleObjects?.contains(object)
                 ? selectionContainingMultipleObjects
                 : undefined;
-            // shapes with width or height less than 5 are not valid
-            // if shape is Rect and fill is transparent, skip it
-            if (object.width! < 5 || object.height! < 5 || object.fill == "transparent") {
-                return null;
-            }
             return fabricObjectToBaseShapeOrShapes(
                 boundingBox,
                 object,
