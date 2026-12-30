@@ -77,6 +77,12 @@ mod test {
     use crate::sync::request::header_and_stream::decode_zstd_body_for_server;
     use crate::sync::request::header_and_stream::encode_zstd_body;
 
+    /// Mock servers listen on localhost, so don't let a system proxy
+    /// intercept the test requests.
+    fn no_proxy_client() -> Client {
+        Client::builder().no_proxy().build().unwrap()
+    }
+
     fn unwrap_sync_err_kind(err: AnkiError) -> SyncErrorKind {
         let AnkiError::SyncError {
             source: SyncError { kind, .. },
@@ -117,7 +123,7 @@ mod test {
             .mount(&server)
             .await;
 
-        let auth = sync_login("user", "pass", Some(server.uri()), Client::new())
+        let auth = sync_login("user", "pass", Some(server.uri()), no_proxy_client())
             .await
             .unwrap();
 
@@ -142,7 +148,8 @@ mod test {
             .mount(&server)
             .await;
 
-        let Err(err) = sync_login("user", "wrong", Some(server.uri()), Client::new()).await else {
+        let Err(err) = sync_login("user", "wrong", Some(server.uri()), no_proxy_client()).await
+        else {
             panic!("expected auth failure");
         };
 
@@ -158,7 +165,8 @@ mod test {
             .mount(&server)
             .await;
 
-        let Err(err) = sync_login("user", "pass", Some(server.uri()), Client::new()).await else {
+        let Err(err) = sync_login("user", "pass", Some(server.uri()), no_proxy_client()).await
+        else {
             panic!("expected server error");
         };
 
@@ -170,7 +178,7 @@ mod test {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let endpoint = format!("http://{addr}/");
-        let client = Client::builder().no_proxy().build().unwrap();
+        let client = no_proxy_client();
         let close_connection = async {
             let (connection, _) = listener.accept().await.unwrap();
             drop(connection);

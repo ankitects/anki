@@ -227,6 +227,12 @@ mod test {
         Duration::from_millis(millis * if cfg!(windows) { 10 } else { 5 })
     }
 
+    /// Mock servers listen on localhost, so don't let a system proxy
+    /// intercept the test requests.
+    fn no_proxy_client() -> reqwest::Client {
+        reqwest::Client::builder().no_proxy().build().unwrap()
+    }
+
     #[tokio::test]
     async fn can_fail_before_any_bytes() {
         let monitor = IoMonitor::new();
@@ -277,7 +283,7 @@ mod test {
     async fn connect_timeout_works() {
         let monitor = IoMonitor::new();
         let req = monitor.zstd_request_with_timeout(
-            reqwest::Client::new().post("http://0.0.0.1"),
+            no_proxy_client().post("http://0.0.0.1"),
             vec![],
             millis(50),
         );
@@ -298,7 +304,7 @@ mod test {
             .await;
         let monitor = IoMonitor::new();
         let req = monitor.zstd_request_with_timeout(
-            reqwest::Client::new().post(mock_server.uri()),
+            no_proxy_client().post(mock_server.uri()),
             vec![],
             millis(10),
         );
@@ -315,7 +321,7 @@ mod test {
             .await;
         let monitor = IoMonitor::new();
         let req = monitor.zstd_request_with_timeout(
-            reqwest::Client::new().post(mock_server.uri()),
+            no_proxy_client().post(mock_server.uri()),
             vec![],
             millis(10),
         );
