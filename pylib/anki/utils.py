@@ -24,12 +24,12 @@ from anki.dbproxy import DBProxy
 _tmpdir: str | None
 
 try:
-    import orjson
+    import meteorjson
 
-    to_json_bytes: Callable[[Any], bytes] = orjson.dumps
-    from_json_bytes = orjson.loads
+    to_json_bytes: Callable[[Any], bytes] = meteorjson.dumps
+    from_json_bytes: Callable[[Any], Any] = meteorjson.loads
 except Exception:
-    print("orjson is missing; DB operations will be slower")
+    print("meteorjson is missing; DB operations will be slower")
 
     def to_json_bytes(obj: Any) -> bytes:
         return _json.dumps(obj).encode("utf8")

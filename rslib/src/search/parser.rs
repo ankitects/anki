@@ -1,7 +1,6 @@
 // Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
-use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use anki_proto::search::search_node::FieldSearchMode as FieldSearchModeProto;
@@ -9,11 +8,11 @@ use nom::branch::alt;
 use nom::bytes::complete::escaped;
 use nom::bytes::complete::is_not;
 use nom::bytes::complete::tag;
+use nom::bytes::take_till1;
 use nom::character::complete::alphanumeric1;
 use nom::character::complete::anychar;
 use nom::character::complete::char;
-use nom::character::complete::none_of;
-use nom::character::complete::one_of;
+use nom::character::complete::satisfy;
 use nom::combinator::map;
 use nom::combinator::recognize;
 use nom::combinator::verify;
@@ -168,8 +167,7 @@ pub enum RatingKind {
 
 /// Parse the input string into a list of nodes.
 pub fn parse(input: &str) -> Result<Vec<Node>> {
-    let normalized = normalize_whitespace(input);
-    let input = normalized.trim();
+    let input = input.trim();
     if input.is_empty() {
         return Ok(vec![Node::Search(SearchNode::WholeCollection)]);
     }
@@ -180,11 +178,6 @@ pub fn parse(input: &str) -> Result<Vec<Node>> {
         Ok((remaining, _)) => Err(parse_failure(remaining, FailKind::UnopenedGroup).into()),
         Err(err) => Err(err.into()),
     }
-}
-
-fn normalize_whitespace(input: &str) -> Cow<'_, str> {
-    static WHITESPACE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s").unwrap());
-    WHITESPACE_RE.replace_all(input, " ")
 }
 
 /// Zero or more nodes inside brackets, eg 'one OR two -three'.
@@ -235,7 +228,7 @@ fn group_inner(input: &str) -> IResult<'_, Vec<Node>> {
 }
 
 fn whitespace0(s: &str) -> IResult<'_, Vec<char>> {
-    many0(one_of(" \u{3000}")).parse(s)
+    many0(satisfy(char::is_whitespace)).parse(s)
 }
 
 /// Optional leading space, then a (negated) group or text
@@ -279,7 +272,11 @@ fn quoted_term(s: &str) -> IResult<'_, Node> {
 /// eg deck:"foo bar" - quotes must come after the :
 fn partially_quoted_term(s: &str) -> IResult<'_, Node> {
     let (remaining, (key, val)) = separated_pair(
-        escaped(is_not("\"(): \u{3000}\\"), '\\', none_of(" \u{3000}")),
+        escaped(
+            take_till1(|c: char| c.is_whitespace() || "\"():\\".contains(c)),
+            '\\',
+            satisfy(|c| !c.is_whitespace()),
+        ),
         char(':'),
         quoted_term_str,
     )
@@ -292,7 +289,12 @@ fn partially_quoted_term(s: &str) -> IResult<'_, Node> {
 
 /// Unquoted text, terminated by whitespace or unescaped ", ( or )
 fn unquoted_term(s: &str) -> IResult<'_, Node> {
-    match escaped(is_not("\"() \u{3000}\\"), '\\', none_of(" \u{3000}"))(s) {
+    match escaped(
+        take_till1(|c: char| c.is_whitespace() || "\"()\\".contains(c)),
+        '\\',
+        satisfy(|c| !c.is_whitespace()),
+    )(s)
+    {
         Ok((tail, term)) => {
             if term.is_empty() {
                 Err(parse_error(s))
@@ -305,14 +307,18 @@ fn unquoted_term(s: &str) -> IResult<'_, Node> {
             }
         }
         Err(err) => {
-            if let nom::Err::Error((c, NomErrorKind::NoneOf)) = err {
+            if let nom::Err::Error((c, NomErrorKind::Satisfy)) = err {
                 Err(parse_failure(
                     s,
                     FailKind::UnknownEscape {
                         provided: format!("\\{c}"),
                     },
                 ))
-            } else if "\"() \u{3000}".contains(s.chars().next().unwrap()) {
+            } else if s
+                .chars()
+                .next()
+                .is_some_and(|c| "\"()".contains(c) || c.is_whitespace())
+            {
                 Err(parse_error(s))
             } else {
                 // input ends in an odd number of backslashes
@@ -851,32 +857,6 @@ mod test {
         assert_eq!(parse("")?, vec![Search(WholeCollection)]);
         assert_eq!(parse("  ")?, vec![Search(WholeCollection)]);
 
-        // // all whitespace should be treated as regular spaces
-        assert_eq!(
-            parse("foo\u{a0}bar")?,
-            vec![
-                Search(UnqualifiedText("foo".into())),
-                And,
-                Search(UnqualifiedText("bar".into()))
-            ]
-        );
-        assert_eq!(
-            parse("foo\tbar")?,
-            vec![
-                Search(UnqualifiedText("foo".into())),
-                And,
-                Search(UnqualifiedText("bar".into()))
-            ]
-        );
-        assert_eq!(
-            parse("foo\nbar")?,
-            vec![
-                Search(UnqualifiedText("foo".into())),
-                And,
-                Search(UnqualifiedText("bar".into()))
-            ]
-        );
-
         // leading/trailing/interspersed whitespace
         assert_eq!(
             parse("  t   t2  ")?,
@@ -1130,6 +1110,74 @@ mod test {
     }
 
     #[test]
+    fn parse_splits_terms_on_any_unicode_whitespace() -> Result<()> {
+        use Node::*;
+        use SearchNode::*;
+
+        // nbsp, ideographic space, tab, newline, CRLF, em space
+        for sep in ["\u{a0}", "\u{3000}", "\t", "\n", "\r\n", "\u{2003}"] {
+            assert_eq!(
+                parse(&format!("foo{sep}bar"))?,
+                vec![
+                    Search(UnqualifiedText("foo".into())),
+                    And,
+                    Search(UnqualifiedText("bar".into()))
+                ],
+                "{sep:?}"
+            );
+        }
+
+        // terminates field searches, and is skipped around groups and negation
+        assert_eq!(
+            parse("\u{a0}-(\u{3000}field:foo\nbar\t)\u{a0}")?,
+            vec![Not(Box::new(Group(vec![
+                Search(SingleField {
+                    field: "field".into(),
+                    text: "foo".into(),
+                    mode: FieldSearchMode::Normal,
+                }),
+                And,
+                Search(UnqualifiedText("bar".into()))
+            ])))]
+        );
+
+        // whitespace-only input searches the whole collection
+        assert_eq!(parse("\u{a0}\u{3000}\n")?, vec![Search(WholeCollection)]);
+
+        Ok(())
+    }
+
+    #[test]
+    fn parse_preserves_whitespace_inside_quotes() -> Result<()> {
+        use Node::*;
+        use SearchNode::*;
+
+        // regression: deck names containing full-width spaces (#6013)
+        assert_eq!(
+            parse("deck:\"a\u{3000}b\"")?,
+            vec![Search(Deck("a\u{3000}b".into()))]
+        );
+        assert_eq!(
+            parse("\"deck:a\u{3000}b::c\"")?,
+            vec![Search(Deck("a\u{3000}b::c".into()))]
+        );
+        assert_eq!(
+            parse("\"a\u{a0}b\"")?,
+            vec![Search(UnqualifiedText("a\u{a0}b".into()))]
+        );
+        assert_eq!(
+            parse("field:\"a\tb\nc\"")?,
+            vec![Search(SingleField {
+                field: "field".into(),
+                text: "a\tb\nc".into(),
+                mode: FieldSearchMode::Normal,
+            })]
+        );
+
+        Ok(())
+    }
+
+    #[test]
     fn errors() {
         use FailKind::*;
 
@@ -1214,6 +1262,18 @@ mod test {
             r#""\ ""#,
             UnknownEscape {
                 provided: r"\ ".to_string(),
+            },
+        );
+        assert_err_kind(
+            "\\\u{3000}",
+            UnknownEscape {
+                provided: r"\".to_string(),
+            },
+        );
+        assert_err_kind(
+            "\"\\\u{3000}\"",
+            UnknownEscape {
+                provided: "\\\u{3000}".to_string(),
             },
         );
 

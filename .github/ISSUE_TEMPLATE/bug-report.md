@@ -1,6 +1,6 @@
 ---
 name: Problem report
-about: Is something behaving wrong, missing, slow or confusing? Describe the problem. You can provide a suggested solution but it is optional. Not sure how to describe the problem? Please post on the user forum first.
+about: Is something behaving wrong, missing, slow or confusing? Describe the problem. You can optionally suggest a solution. Not sure how to describe the problem? Please post on the user forum first.
 title: ""
 labels: ""
 assignees: ""
