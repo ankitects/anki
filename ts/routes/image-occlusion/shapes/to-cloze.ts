@@ -2,7 +2,7 @@
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
 import { fabric } from "fabric";
-import { cloneDeep } from "lodash-es";
+import { cloneDeepWith } from "lodash-es";
 
 import { getBoundingBoxSize } from "../tools/lib";
 import type { Size } from "../types";
@@ -128,9 +128,12 @@ function fabricObjectToBaseShapeOrShapes(
 ): ShapeOrShapes | null {
     let shape: Shape;
 
-    // Prevents the original fabric object from mutating when a non-primitive
-    // property of a Shape mutates.
-    const cloned = cloneDeep(object);
+    // Copy mutable geometry without walking back to every other mask via the
+    // canvas or group. Parent transforms are read from the original below.
+    const cloned: fabric.Object = cloneDeepWith(
+        object,
+        (_value, key) => key === "canvas" || key === "group" ? null : undefined,
+    );
     const containerScaling = parentObject?.getObjectScaling() ?? { scaleX: 1, scaleY: 1 };
     bakeDisplayedSize(cloned, {
         scaleX: object.scaleX! * containerScaling.scaleX,
