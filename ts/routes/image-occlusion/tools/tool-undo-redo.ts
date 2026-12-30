@@ -116,7 +116,7 @@ class UndoStack {
     }
 
     private push(): void {
-        const entry = JSON.stringify(this.canvas?.toJSON(["id"]));
+        const entry = JSON.stringify(this.canvas?.toJSON(["id", "ordinal"]));
         if (entry === this.stack[this.index]) {
             return;
         }
