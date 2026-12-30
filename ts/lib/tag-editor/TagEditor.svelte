@@ -166,6 +166,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
         appendTagAndFocusAt(index, splitOff);
         active = null;
+        activeInput.blur();
         await tick();
 
         if (index === active) {
