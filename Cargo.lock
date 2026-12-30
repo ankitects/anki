@@ -28,9 +28,9 @@ dependencies = [
 
 [[package]]
 name = "ammonia"
-version = "4.1.9"
+version = "4.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "935c841d86ee68ba89a983ea6e4255436f769ab1e2b701574653baf4b30739ce"
+checksum = "ed66ac620bbfdda4e87a1696442c07d2e5cd9ccbf657ac6ae6248b83047f0f09"
 dependencies = [
  "cssparser",
  "html5ever 0.39.0",
