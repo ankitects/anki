@@ -5,8 +5,10 @@
 import { ConfigKey_Bool } from "@generated/anki/config_pb";
 import { ConvertPastedImageResponse, ReadClipboardResponse } from "@generated/anki/frontend_pb";
 import { Bool, String as GenericString } from "@generated/anki/generic_pb";
+import { AddMediaFromUrlResponse } from "@generated/anki/media_pb";
 import {
     addMediaFile,
+    addMediaFromUrl,
     convertPastedImage,
     getAbsoluteMediaPath,
     getConfigBool,
@@ -18,7 +20,7 @@ import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { pasteHTML } from "../old-editor-adapter";
-import { filenameToLink, handlePaste, isAudio, readImageFromClipboard } from "./data-transfer";
+import { filenameToLink, handleDrop, handlePaste, isAudio, readImageFromClipboard } from "./data-transfer";
 
 // jsdom does not provide these clipboard APIs.
 class TestDataTransfer {
@@ -40,6 +42,15 @@ class TestClipboardEvent extends Event {
     }
 }
 
+class TestDragEvent extends MouseEvent {
+    readonly dataTransfer: DataTransfer | null;
+
+    constructor(type: string, init: DragEventInit) {
+        super(type, init);
+        this.dataTransfer = init.dataTransfer ?? null;
+    }
+}
+
 const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=";
 const pngBytes = new Uint8Array(Buffer.from(pngBase64, "base64"));
 
@@ -47,6 +58,7 @@ beforeEach(() => {
     vi.resetAllMocks();
     vi.stubGlobal("DataTransfer", TestDataTransfer);
     vi.stubGlobal("ClipboardEvent", TestClipboardEvent);
+    vi.stubGlobal("DragEvent", TestDragEvent);
     vi.stubGlobal("crypto", webcrypto);
     vi.mocked(getConfigBool).mockResolvedValue(new Bool({ val: false }));
     vi.mocked(addMediaFile).mockImplementation(async ({ desiredName }) => new GenericString({ val: desiredName }));
@@ -59,6 +71,7 @@ afterEach(() => {
 vi.mock("@generated/backend", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     addMediaFile: vi.fn(),
+    addMediaFromUrl: vi.fn(),
     convertPastedImage: vi.fn(),
     getAbsoluteMediaPath: vi.fn(),
     getConfigBool: vi.fn(),
@@ -120,21 +133,28 @@ test.each(["text/plain", "text/html"])(
     },
 );
 
-test.each([
+const imagePreferences = [
     { pasteAsPng: true, extension: "png" },
     { pasteAsPng: false, extension: "jpg" },
-])("clipboard images use $extension when the PNG preference is $pasteAsPng", async ({ pasteAsPng, extension }) => {
-    vi.mocked(getConfigBool).mockResolvedValue(new Bool({ val: pasteAsPng }));
-    vi.mocked(readClipboard).mockResolvedValue(new ReadClipboardResponse({ data: { "image/png": pngBytes } }));
-    vi.mocked(convertPastedImage).mockResolvedValue(new ConvertPastedImageResponse({ data: pngBytes }));
-    vi.mocked(getAbsoluteMediaPath).mockImplementation(async ({ val }) => new GenericString({ val: `/media/${val}` }));
+];
 
-    const path = await readImageFromClipboard();
+test.each(imagePreferences)(
+    "clipboard images use $extension when the PNG preference is $pasteAsPng",
+    async ({ pasteAsPng, extension }) => {
+        vi.mocked(getConfigBool).mockResolvedValue(new Bool({ val: pasteAsPng }));
+        vi.mocked(readClipboard).mockResolvedValue(new ReadClipboardResponse({ data: { "image/png": pngBytes } }));
+        vi.mocked(convertPastedImage).mockResolvedValue(new ConvertPastedImageResponse({ data: pngBytes }));
+        vi.mocked(getAbsoluteMediaPath).mockImplementation(async ({ val }) =>
+            new GenericString({ val: `/media/${val}` })
+        );
 
-    expect(getConfigBool).toHaveBeenCalledWith({ key: ConfigKey_Bool.PASTE_IMAGES_AS_PNG });
-    expect(convertPastedImage).toHaveBeenCalledExactlyOnceWith({ data: pngBytes, ext: extension });
-    expect(path).toMatch(new RegExp(`^/media/paste-[0-9a-f]{40}\\.${extension}$`));
-});
+        const path = await readImageFromClipboard();
+
+        expect(getConfigBool).toHaveBeenCalledWith({ key: ConfigKey_Bool.PASTE_IMAGES_AS_PNG });
+        expect(convertPastedImage).toHaveBeenCalledExactlyOnceWith({ data: pngBytes, ext: extension });
+        expect(path).toMatch(new RegExp(`^/media/paste-[0-9a-f]{40}\\.${extension}$`));
+    },
+);
 
 async function pasteData(data: Record<string, string>, files: File[] = []): Promise<string> {
     const clipboardData = new TestDataTransfer(data);
@@ -178,25 +198,87 @@ test("pasted text/html is used as is when other types are also present", async (
 });
 
 for (
-    const [filename, expectedBaseName] of [["foo.png", "foo"], ["foo.bar.png", "foo.bar"], ["foo", "foo"], [".png", ""]]
+    const [filename, expectedBaseName] of [
+        ["foo.png", "foo"],
+        ["foo.bar.png", "foo.bar"],
+        ["foo", "foo"],
+        [".png", ""],
+        ["Screenshot 2026-12-30 at 10.30.00.png", "Screenshot 2026-12-30 at 10.30.00"],
+    ]
 ) {
-    test.each([
-        { pasteAsPng: true, extension: "png" },
-        { pasteAsPng: false, extension: "jpg" },
-    ])(
-        `pasted image preserves its original name if available with filename '${filename}' and PNG preference $pasteAsPng`,
+    test.each(imagePreferences)(
+        `pasting '${filename}' preserves its base name when saving as $extension`,
         async ({ pasteAsPng, extension }) => {
             vi.mocked(convertPastedImage).mockResolvedValue(new ConvertPastedImageResponse({ data: pngBytes }));
             vi.mocked(getConfigBool).mockResolvedValue(new Bool({ val: pasteAsPng }));
 
-            let file = new File([pngBytes], filename, { type: "image/png" });
-            let html = await pasteData({}, [file]);
-            expect(html).toBe(`<img src="${expectedBaseName}.${extension}">`);
-            vi.mocked(pasteHTML).mockClear();
-
-            file = new File([pngBytes], "", { type: "image/png" });
-            html = await pasteData({}, [file]);
-            expect(html).toMatch(new RegExp(`<img src=\\"paste-[0-9a-f]{40}\\.${extension}\\">`));
+            const file = new File([pngBytes], filename, { type: "image/png" });
+            const html = await pasteData({}, [file]);
+            expect(addMediaFile).toHaveBeenCalledWith({
+                desiredName: `${expectedBaseName}.${extension}`,
+                data: pngBytes,
+            });
+            expect(html).toBe(`<img src="${encodeURI(expectedBaseName)}.${extension}">`);
         },
     );
 }
+
+for (const [filename, type] of [["", "image/png"], ["", "image/jpeg"], ["image.png", "image/png"]]) {
+    test.each(imagePreferences)(
+        `pasting ${type} named '${filename}' uses a checksum when saving as $extension`,
+        async ({ pasteAsPng, extension }) => {
+            vi.mocked(convertPastedImage).mockResolvedValue(new ConvertPastedImageResponse({ data: pngBytes }));
+            vi.mocked(getConfigBool).mockResolvedValue(new Bool({ val: pasteAsPng }));
+            const file = new File([pngBytes], filename, { type });
+            const html = await pasteData({}, [file]);
+            expect(html).toMatch(new RegExp(`^<img src="paste-[0-9a-f]{40}\\.${extension}">$`));
+        },
+    );
+}
+
+test.each(imagePreferences)(
+    "pasting a JPEG named image.png keeps the base name for $extension",
+    async ({ pasteAsPng, extension }) => {
+        vi.mocked(convertPastedImage).mockResolvedValue(new ConvertPastedImageResponse({ data: pngBytes }));
+        vi.mocked(getConfigBool).mockResolvedValue(new Bool({ val: pasteAsPng }));
+        const file = new File([pngBytes], "image.png", { type: "image/jpeg" });
+        const html = await pasteData({}, [file]);
+        expect(html).toBe(`<img src="image.${extension}">`);
+    },
+);
+
+test.each(imagePreferences)(
+    "dropping image.png keeps the base name for $extension",
+    async ({ pasteAsPng, extension }) => {
+        vi.mocked(convertPastedImage).mockResolvedValue(new ConvertPastedImageResponse({ data: pngBytes }));
+        vi.mocked(getConfigBool).mockResolvedValue(new Bool({ val: pasteAsPng }));
+        const data = new TestDataTransfer({});
+        data.files = [new File([pngBytes], "image.png", { type: "image/png" })];
+        const event = new DragEvent("drop", { dataTransfer: data as unknown as DataTransfer });
+        document.createElement("div").dispatchEvent(event);
+
+        await handleDrop(event);
+
+        expect(pasteHTML).toHaveBeenCalledExactlyOnceWith(`<img src="image.${extension}">`, true, expect.any(Boolean));
+    },
+);
+
+test("pasting two PNG files inserts the first one", async () => {
+    vi.mocked(convertPastedImage).mockResolvedValue(new ConvertPastedImageResponse({ data: pngBytes }));
+    const first = new File([pngBytes], "first.png", { type: "image/png" });
+    const second = new File([pngBytes], "second.png", { type: "image/png" });
+
+    expect(await pasteData({}, [first, second])).toBe("<img src=\"first.jpg\">");
+});
+
+test("pasting a local image URL takes precedence over a clipboard file named image.png", async () => {
+    const url = "file://localhost/Pictures/screenshot.png";
+    vi.mocked(addMediaFromUrl).mockResolvedValue(new AddMediaFromUrlResponse({ filename: "screenshot.png" }));
+    const file = new File([pngBytes], "image.png", { type: "image/png" });
+
+    const html = await pasteData({ "text/uri-list": url }, [file]);
+
+    expect(addMediaFromUrl).toHaveBeenCalledExactlyOnceWith({ url });
+    expect(html).toBe("<img src=\"screenshot.png\">");
+    expect(addMediaFile).not.toHaveBeenCalled();
+});

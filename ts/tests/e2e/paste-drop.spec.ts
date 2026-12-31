@@ -11,6 +11,7 @@
 
 import { String as GenericString } from "@generated/anki/generic_pb";
 import type { Locator, Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 
 import { expect, test } from "./fixtures";
 import { decodeRequestBody, editableField, isRpc } from "./helpers";
@@ -45,19 +46,31 @@ async function fetchMedia(page: Page, filename: string): Promise<Buffer> {
     return response.body();
 }
 
-for (const kind of ["paste", "drop"] as const) {
-    test(`${kind} of an image file stores the image and inserts it`, async ({ editor: page }) => {
+for (
+    const { kind, name, expectedSrc } of [
+        { kind: "paste", name: "example.png", expectedSrc: "example.jpg" },
+        { kind: "paste", name: "image.png", expectedSrc: /^paste-[0-9a-f]{40}\.jpg$/ },
+        { kind: "drop", name: "image.png", expectedSrc: "image.jpg" },
+    ] as const
+) {
+    test(`${kind} of ${name} stores the image and inserts it`, async ({ editor: page }) => {
         const field = editableField(page, 0);
         await field.click();
 
-        await transferFile(field, kind, { name: "image.png", type: "image/png", base64: pngBase64 });
+        await transferFile(field, kind, { name, type: "image/png", base64: pngBase64 });
 
         const img = field.locator("img");
-        await expect(img).toHaveAttribute("src", "image.jpg", { timeout: 10_000 });
-        const stored = await fetchMedia(page, (await img.getAttribute("src"))!);
+        await expect(img).toHaveAttribute("src", expectedSrc, { timeout: 10_000 });
+        const src = (await img.getAttribute("src"))!;
+        const stored = await fetchMedia(page, src);
         expect(stored.length).toBeGreaterThan(0);
+        if (kind === "paste" && name === "image.png") {
+            expect(src).toBe(`paste-${createHash("sha1").update(stored).digest("hex")}.jpg`);
+        }
     });
+}
 
+for (const kind of ["paste", "drop"] as const) {
     test(`${kind} of an audio file stores it, inserts a sound tag and plays it`, async ({ editor: page }) => {
         await page.route("**/_anki/playFile", (route) =>
             route.fulfill({
