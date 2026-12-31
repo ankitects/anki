@@ -64,6 +64,38 @@ impl Collection {
                     }
                     queues.restore_cutoff(&update.cutoff_snapshot);
                 }
+
+                // Undo removed the card from the load balancer, so redoing
+                // the answer must add it back. The card itself has already
+                // been restored to its answered state at this point.
+                let card_id = update.entry.card_id();
+                if let Some(card) = self.storage.get_card(card_id)? {
+                    if card.queue == crate::card::CardQueue::Review {
+                        let home_deck_id = if card.original_deck_id.0 == 0 {
+                            card.deck_id
+                        } else {
+                            card.original_deck_id
+                        };
+                        let deckconfig_id = self
+                            .get_deck(home_deck_id)?
+                            .and_then(|deck| deck.config_id());
+                        if let (Some(deckconfig_id), Some(load_balancer)) = (
+                            deckconfig_id,
+                            self.state
+                                .card_queues
+                                .as_mut()
+                                .and_then(|queues| queues.load_balancer.as_mut()),
+                        ) {
+                            load_balancer.add_card(
+                                card.id,
+                                card.note_id,
+                                deckconfig_id,
+                                card.interval,
+                            );
+                        }
+                    }
+                }
+
                 self.save_undo(UndoableQueueChange::CardAnswered(update));
 
                 Ok(())
@@ -287,6 +319,42 @@ mod test {
         // when the card answer is redone, it shouldn't fail because
         // the queues are rebuilt after the card state is restored
         col.redo()?;
+
+        Ok(())
+    }
+
+    #[test]
+    fn redo_restores_load_balancer_entry() -> Result<()> {
+        let mut col = Collection::new();
+        col.set_config_bool(BoolKey::Fsrs, true, false)?;
+        col.set_config_bool(BoolKey::LoadBalancerEnabled, true, false)?;
+        add_note(&mut col, false)?;
+
+        let queued = col.get_next_card()?.unwrap();
+        let cid = queued.card.id;
+        let balancer_contains_card = |col: &Collection| {
+            col.state
+                .card_queues
+                .as_ref()
+                .and_then(|queues| queues.load_balancer.as_ref())
+                .map(|load_balancer| load_balancer.contains_card(cid))
+                .unwrap_or_default()
+        };
+
+        // graduating the card adds it to the load balancer
+        col.answer_easy();
+        assert!(balancer_contains_card(&col));
+
+        // undo removes it, and redo must add it back so the next card
+        // is scheduled against the same load
+        col.undo()?;
+        assert!(!balancer_contains_card(&col));
+        col.redo()?;
+        assert!(balancer_contains_card(&col));
+
+        // a second undo removes the restored entry again
+        col.undo()?;
+        assert!(!balancer_contains_card(&col));
 
         Ok(())
     }
