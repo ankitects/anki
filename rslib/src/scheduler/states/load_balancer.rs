@@ -265,10 +265,14 @@ impl LoadBalancer {
     }
 
     pub fn add_card(&mut self, cid: CardId, nid: NoteId, dcid: DeckConfigId, interval: u32) {
-        if let Some(days) = self.days_by_preset.get_mut(&dcid) {
-            if let Some(day) = days.get_mut(interval as usize) {
-                day.add(cid, nid);
-            }
+        // a card only counts once, on its new due day
+        self.remove_card(cid);
+        let days = self
+            .days_by_preset
+            .entry(dcid)
+            .or_insert_with(|| std::array::from_fn(|_| LoadBalancerDay::default()));
+        if let Some(day) = days.get_mut(interval as usize) {
+            day.add(cid, nid);
         }
     }
 
@@ -278,6 +282,13 @@ impl LoadBalancer {
                 day.remove(cid);
             }
         }
+    }
+
+    pub(crate) fn contains_card(&self, cid: CardId) -> bool {
+        self.days_by_preset
+            .values()
+            .flat_map(|days| days.iter())
+            .any(|day| day.cards.iter().any(|(id, _)| *id == cid))
     }
 }
 
