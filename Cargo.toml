@@ -112,7 +112,7 @@ pyo3 = { version = "0.30.1", features = ["extension-module", "abi3", "abi3-py39"
 rand = "0.10.1"
 rayon = "1.10.0"
 regex = "1.11.1"
-reqwest = { version = "0.12.20", default-features = false, features = ["json", "socks", "stream", "multipart"] }
+reqwest = { version = "0.12.20", default-features = false, features = ["json", "socks", "stream", "multipart", "system-proxy"] }
 rusqlite = { version = "0.41.1", default-features = false, features = ["trace", "functions", "collation", "bundled", "fallible_uint", "cache"] }
 rustls-pemfile = "2.2.0"
 same-file = "1.0.6"

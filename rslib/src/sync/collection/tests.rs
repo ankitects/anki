@@ -110,7 +110,7 @@ where
         endpoint: Some(endpoint),
         io_timeout_secs: None,
     };
-    let client = HttpSyncClient::new(auth, Client::new());
+    let client = HttpSyncClient::new(auth, Client::builder().no_proxy().build().unwrap());
     op(client).await
 }
 

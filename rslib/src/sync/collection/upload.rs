@@ -287,7 +287,8 @@ mod test {
             endpoint: Some(Url::try_from(format!("{}/", mock.uri()).as_str()).unwrap()),
             io_timeout_secs: None,
         };
-        let err = col.full_upload(auth, Client::new()).await.unwrap_err();
+        let client = Client::builder().no_proxy().build().unwrap();
+        let err = col.full_upload(auth, client).await.unwrap_err();
 
         let AnkiError::SyncError {
             source: SyncError { info, kind },

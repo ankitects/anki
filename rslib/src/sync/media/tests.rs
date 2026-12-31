@@ -38,7 +38,7 @@ use crate::version::sync_client_version;
 async fn begin_supports_get() -> Result<()> {
     with_active_server(|client_| async move {
         let url = client_.endpoint().join("msync/begin").unwrap();
-        let client = Client::new();
+        let client = Client::builder().no_proxy().build().unwrap();
         client
             .get(url)
             .query(&SyncBeginQuery {
@@ -59,7 +59,7 @@ async fn begin_supports_get() -> Result<()> {
 async fn begin_supports_version_in_form() -> Result<()> {
     with_active_server(|client_| async move {
         let url = MediaSyncMethod::Begin.as_sync_endpoint(client_.endpoint());
-        let client = Client::new();
+        let client = Client::builder().no_proxy().build().unwrap();
 
         let form = multipart::Form::new()
             .text("c", "0")
@@ -81,7 +81,7 @@ async fn begin_supports_version_in_form() -> Result<()> {
 async fn legacy_session_key_works() -> Result<()> {
     with_active_server(|client_| async move {
         let url = MediaSyncMethod::MediaChanges.as_sync_endpoint(client_.endpoint());
-        let client = Client::new();
+        let client = Client::builder().no_proxy().build().unwrap();
 
         let form = multipart::Form::new()
             .text("c", "0")
