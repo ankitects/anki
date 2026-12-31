@@ -21,6 +21,13 @@ import { shiftPressed } from "@tslib/keys";
 import { pasteHTML } from "../old-editor-adapter";
 
 type ImageData = string | Uint8Array;
+class DataTransferInfo {
+    constructor(
+        public readonly transfer: DataTransfer,
+        public readonly isPaste: boolean,
+    ) {}
+}
+
 const imageSuffixes = ["jpg", "jpeg", "png", "gif", "svg", "webp", "ico", "avif"];
 const audioSuffixes = [
     "3gp",
@@ -85,10 +92,10 @@ function escapeHtml(text: string, quote = true): string {
     return text;
 }
 
-async function getUrls(data: DataTransfer | ReadClipboardResponse): Promise<string[]> {
+async function getUrls(data: DataTransferInfo | ReadClipboardResponse): Promise<string[]> {
     let dataString: string;
-    if (data instanceof DataTransfer) {
-        dataString = data.getData(URI_LIST_MIME);
+    if (data instanceof DataTransferInfo) {
+        dataString = data.transfer.getData(URI_LIST_MIME);
     } else {
         dataString = new TextDecoder().decode(data.data[URI_LIST_MIME]);
     }
@@ -104,20 +111,27 @@ function getHtml(data: DataTransfer): string {
     return data.getData("text/html") ?? "";
 }
 
+function isLikelySyntheticImage(data: DataTransferInfo, file: File): boolean {
+    // Likely raw image data wrapped into a File object by Chrome.
+    // We don't want to use the provided generic name in that case.
+    return data.isPaste && file.type === "image/png" && file.name === "image.png";
+}
+
 async function getImageFile(
-    data: DataTransfer | ReadClipboardResponse,
+    data: DataTransferInfo | ReadClipboardResponse,
 ): Promise<{ name: string | null; data: ImageData } | null> {
     for (const type of QIMAGE_FORMATS) {
         try {
-            const image = data instanceof DataTransfer
-                ? data.getData(type)
+            const image = data instanceof DataTransferInfo
+                ? data.transfer.getData(type)
                 : data.data[type];
             if (image) {
                 return { name: null, data: image };
-            } else if (data instanceof DataTransfer) {
-                for (const file of data.files ?? []) {
+            } else if (data instanceof DataTransferInfo) {
+                for (const file of data.transfer.files ?? []) {
                     if (file.type === type) {
-                        return { name: file.name ? file.name : null, data: new Uint8Array(await file.arrayBuffer()) };
+                        const name = isLikelySyntheticImage(data, file) || !file.name ? null : file.name;
+                        return { name, data: new Uint8Array(await file.arrayBuffer()) };
                     }
                 }
             }
@@ -272,7 +286,7 @@ function isURL(s: string): boolean {
 }
 
 async function processUrls(
-    data: DataTransfer | ReadClipboardResponse,
+    data: DataTransferInfo | ReadClipboardResponse,
     _extended: Promise<boolean>,
     allowedSuffixes: string[] = mediaSuffixes,
 ): Promise<string | null> {
@@ -296,7 +310,7 @@ async function getPreferredImageExtension(): Promise<string> {
     return "jpg";
 }
 
-async function processImages(data: DataTransfer, _extended: Promise<boolean>): Promise<string | null> {
+async function processImages(data: DataTransferInfo, _extended: Promise<boolean>): Promise<string | null> {
     const image = await getImageFile(data);
     if (!image) {
         return null;
@@ -306,22 +320,22 @@ async function processImages(data: DataTransfer, _extended: Promise<boolean>): P
 }
 
 async function processAudioFiles(
-    data: DataTransfer,
+    data: DataTransferInfo,
     _extended: Promise<boolean>,
 ): Promise<string | null> {
-    const file = await getAudioFile(data);
+    const file = await getAudioFile(data.transfer);
     if (!file) {
         return null;
     }
     return filenameToLink(await addMediaFromData(file.name, file.data));
 }
 
-async function processText(data: DataTransfer, extended: Promise<boolean>): Promise<string | null> {
+async function processText(data: DataTransferInfo, extended: Promise<boolean>): Promise<string | null> {
     function replaceSpaces(match: string, p1: string): string {
         return `${p1.replaceAll(" ", "&nbsp;")} `;
     }
 
-    const text = getText(data);
+    const text = getText(data.transfer);
     if (text.length === 0) {
         return null;
     }
@@ -353,13 +367,15 @@ async function processDataTransferEvent(
     event: ClipboardEvent | DragEvent,
     extended: Promise<boolean>,
 ): Promise<{ html: string | null; internal: boolean }> {
-    const data = event instanceof ClipboardEvent ? event.clipboardData! : event.dataTransfer!;
-    const html = getHtml(data);
+    const isPaste = event instanceof ClipboardEvent;
+    const transfer = isPaste ? event.clipboardData! : event.dataTransfer!;
+    const data = new DataTransferInfo(transfer, isPaste);
+    const html = getHtml(transfer);
     if (html) {
         return { html, internal: false };
     }
     const urls = await getUrls(data);
-    let handlers: ((data: DataTransfer, extended: Promise<boolean>) => Promise<string | null>)[];
+    let handlers: ((data: DataTransferInfo, extended: Promise<boolean>) => Promise<string | null>)[];
     if (urls.length > 0 && urls[0].startsWith("file://")) {
         handlers = [processUrls, processImages, processAudioFiles, processText];
     } else {
@@ -479,7 +495,13 @@ export async function extractImagePathFromHtml(html: string): Promise<string | n
     return decodeURI(images[0]);
 }
 export async function extractImagePathFromData(data: DataTransfer | ReadClipboardResponse): Promise<string | null> {
-    const html = await processUrls(data, Promise.resolve(false), imageSuffixes);
+    let wrappedData: DataTransferInfo | ReadClipboardResponse;
+    if (data instanceof DataTransfer) {
+        wrappedData = new DataTransferInfo(data, false);
+    } else {
+        wrappedData = data;
+    }
+    const html = await processUrls(wrappedData, Promise.resolve(false), imageSuffixes);
     if (html) {
         return await extractImagePathFromHtml(html);
     }
