@@ -228,7 +228,7 @@ jobs:
         if: >-
           github.event.workflow_run.event != 'pull_request'
           || steps.pr.outputs.number != ''
-        uses: SonarSource/sonarqube-scan-action@e805d875275f728fac1885b413934be6d7c63f65 #v8.4.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 #v9.0.0
         with:
           args: >-
             -Dsonar.scm.revision=${{ github.event.workflow_run.head_sha }}
