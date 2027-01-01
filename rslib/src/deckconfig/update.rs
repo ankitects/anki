@@ -245,7 +245,10 @@ impl Collection {
                 {
                     let mut updated = deck.clone();
                     updated.normal_mut()?.config_id = selected_config.id.0;
-                    update_deck_limits(updated.normal_mut()?, &req.limits, today);
+                    // the provided limits belong to the selected deck(s) only
+                    if selected_deck_ids.contains(&deck.id) {
+                        update_deck_limits(updated.normal_mut()?, &req.limits, today);
+                    }
                     self.update_deck_inner(&mut updated, deck, usn)?;
                     (selected_config.id, updated.normal()?.desired_retention)
                 } else {
@@ -461,6 +464,7 @@ mod test {
     use crate::deckconfig::NewCardInsertOrder;
     use crate::tests::open_test_collection_with_learning_card;
     use crate::tests::open_test_collection_with_relearning_card;
+    use crate::tests::DeckAdder;
     use crate::timestamp::TimestampSecs;
 
     #[test]
@@ -561,6 +565,58 @@ mod test {
         assert_eq!(card1_pos(&mut col), 1);
         // should have forced a full sync
         assert!(full_sync_required(&mut col));
+
+        Ok(())
+    }
+
+    #[test]
+    fn removing_preset_preserves_limits_of_unselected_decks() -> Result<()> {
+        let mut col = Collection::new();
+        let selected_deck = DeckAdder::new("selected").with_config(|_| ()).add(&mut col);
+        let removed_config_id = DeckConfigId(selected_deck.normal()?.config_id);
+
+        // another deck uses the same preset, but has its own limits
+        let mut other_deck = DeckAdder::new("other").deck();
+        let other_normal = other_deck.normal_mut()?;
+        other_normal.config_id = removed_config_id.0;
+        other_normal.new_limit = Some(5);
+        other_normal.review_limit = Some(50);
+        other_normal.new_limit_today = Some(DayLimit { limit: 7, today: 0 });
+        other_normal.review_limit_today = Some(DayLimit {
+            limit: 70,
+            today: 0,
+        });
+        other_normal.desired_retention = Some(0.95);
+        col.add_or_update_deck(&mut other_deck)?;
+
+        let default_config = col.get_deck_config(DeckConfigId(1), false)?.unwrap();
+        col.update_deck_configs(UpdateDeckConfigsRequest {
+            target_deck_id: selected_deck.id,
+            configs: vec![default_config],
+            removed_config_ids: vec![removed_config_id],
+            mode: UpdateDeckConfigsMode::Normal,
+            card_state_customizer: "".to_string(),
+            limits: Limits {
+                new: Some(99),
+                ..Default::default()
+            },
+            new_cards_ignore_review_limit: false,
+            apply_all_parent_limits: false,
+            fsrs: false,
+            fsrs_reschedule: false,
+            fsrs_health_check: true,
+        })?;
+
+        // the provided limits are applied to the selected deck
+        let selected_deck = col.get_deck(selected_deck.id)?.unwrap();
+        assert_eq!(selected_deck.normal()?.config_id, 1);
+        assert_eq!(selected_deck.normal()?.new_limit, Some(99));
+
+        // the other deck is moved to the new preset, but is otherwise unchanged
+        let mut expected = other_deck.normal()?.clone();
+        expected.config_id = 1;
+        let other_deck = col.get_deck(other_deck.id)?.unwrap();
+        assert_eq!(other_deck.normal()?, &expected);
 
         Ok(())
     }
