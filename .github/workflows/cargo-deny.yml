@@ -22,6 +22,7 @@ permissions: {}
 
 jobs:
   check:
+    if: github.event_name != 'schedule' || github.repository == 'ankitects/anki'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
