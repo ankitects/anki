@@ -51,7 +51,7 @@ runs:
     - name: Install rsync (Windows)
       if: runner.os == 'Windows'
       id: setup-msys2
-      uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e #v2
+      uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e #v2
       with:
         update: false
         install: rsync
@@ -64,7 +64,7 @@ runs:
 
     # Reads toolchain version from rust-toolchain.toml automatically.
     - name: Install Rust toolchain
-      uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 #v1
+      uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 #v1
       env:
         CARGO_BUILD_WARNINGS: allow
       with:
@@ -74,7 +74,7 @@ runs:
 
     - name: Install uv
       id: setup-uv
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 #v10.3.3
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 #v10.4.2
       with:
         version-file: ".tool-versions"
         enable-cache: true

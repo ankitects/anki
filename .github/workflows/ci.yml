@@ -48,7 +48,7 @@ jobs:
           filter: blob:none
 
       - name: Install Rust toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 #v2.0.1
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 #v2.0.2
 
       - name: Check for non-documentation changes
         id: non-doc-changes
@@ -69,7 +69,7 @@ jobs:
 
       - name: Setup Node.js
         if: steps.non-doc-changes.outputs.any_changed == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 #v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v7.2.0
         with:
           node-version: '20'
 
@@ -93,15 +93,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v4
 
       - name: Install Rust toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 #v2.0.1
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 #v2.0.2
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 #v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 #v10.4.2
         with:
           version-file: ".tool-versions"
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 #v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v7.2.0
         with:
           node-version: '20'
 
@@ -153,7 +153,7 @@ jobs:
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4
 
       - name: Install cargo-llvm-cov and cargo-nextest
-        uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 #v2.90.0
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 #v2.91.8
         with:
           tool: |
             cargo-llvm-cov@0.8.4
@@ -193,7 +193,7 @@ jobs:
 
       - name: Upload SARIF results for complexipy
         if: steps.complexipy.outcome == 'failure'
-        uses: github/codeql-action/upload-sarif@fbfa9f37476c0024508d051f3c34fcca3366b0e2 #v4
+        uses: github/codeql-action/upload-sarif@6530cf330144226370f985059ecc05a27c93ec2c #v4
         with:
             sarif_file: out/complexipy/complexipy-results.sarif
             category: complexipy
@@ -309,7 +309,7 @@ jobs:
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4
 
       - name: Install cargo-llvm-cov and cargo-nextest
-        uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 #v2.90.0
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 #v2.91.8
         with:
           tool: |
             cargo-llvm-cov@0.8.4
@@ -384,7 +384,7 @@ jobs:
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4
 
       - name: Install cargo-llvm-cov and cargo-nextest
-        uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 #v2.90.0
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 #v2.91.8
         with:
           tool: |
             cargo-llvm-cov@0.8.4
@@ -458,7 +458,7 @@ jobs:
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4
 
       - name: Install cargo-llvm-cov and cargo-nextest
-        uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 #v2.90.0
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 #v2.91.8
         with:
           tool: |
             cargo-llvm-cov@0.8.4
@@ -542,7 +542,7 @@ jobs:
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4
 
       - name: Install cargo-llvm-cov and cargo-nextest
-        uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 #v2.90.0
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 #v2.91.8
         with:
           tool: |
             cargo-llvm-cov@0.8.4
@@ -617,7 +617,7 @@ jobs:
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4
 
       - name: Install cargo-llvm-cov and cargo-nextest
-        uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 #v2.90.0
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 #v2.91.8
         with:
           tool: |
             cargo-llvm-cov@0.8.4
