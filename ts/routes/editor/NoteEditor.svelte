@@ -1253,7 +1253,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
     }
 
     async function reloadNote() {
-        await loadNote(initialLoadArgs!);
+        await loadNote({ ...initialLoadArgs!, focusTo: lastFocusedFieldIndex });
     }
 
     async function reloadNoteIfEmpty(deckId: bigint | null, notetypeId: bigint | null) {
@@ -1383,6 +1383,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
     const focusedField: NoteEditorAPI["focusedField"] = writable(null);
     const focusedInput: NoteEditorAPI["focusedInput"] = writable(null);
     let focusedFieldIndex = 0;
+    let lastFocusedFieldIndex = 0;
     const focusEventQueue = new SerialQueue();
 
     const api: NoteEditorAPI = {
@@ -1502,6 +1503,7 @@ components and functionality for general note editing.
                         focusEventQueue.run(async () => {
                             $focusedField = fields[index];
                             focusedFieldIndex = index;
+                            lastFocusedFieldIndex = index;
                             setAddonButtonsDisabled(false);
                             bridgeCommand(`focus:${index}`);
                         })}
