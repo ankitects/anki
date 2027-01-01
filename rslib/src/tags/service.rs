@@ -388,6 +388,84 @@ mod tests {
     }
 
     #[test]
+    fn rename_tags_updates_case_folded_parent_spellings() -> Result<()> {
+        let mut col = Collection::new();
+        let first = add_note_with_tags(&mut col, &["Straße::a"])?;
+        let second = add_note_with_tags(&mut col, &["STRASSE::b"])?;
+
+        let response = TagsService::rename_tags(
+            &mut col,
+            anki_proto::tags::RenameTagsRequest {
+                current_prefix: "Straße".into(),
+                new_prefix: "target".into(),
+            },
+        )?;
+
+        assert_eq!(response.count, 2);
+        assert_eq!(stored_tags(&col, first)?, ["target::a"]);
+        assert_eq!(stored_tags(&col, second)?, ["target::b"]);
+        assert_eq!(registered_tags(&col)?, ["target::a", "target::b"]);
+        Ok(())
+    }
+
+    #[test]
+    fn rename_tags_resolves_case_folded_child_path() -> Result<()> {
+        let mut col = Collection::new();
+        let note_id = add_note_with_tags(&mut col, &["STRASSE::b"])?;
+
+        let response = TagsService::rename_tags(
+            &mut col,
+            anki_proto::tags::RenameTagsRequest {
+                current_prefix: "Straße::b".into(),
+                new_prefix: "renamed".into(),
+            },
+        )?;
+
+        assert_eq!(response.count, 1);
+        assert_eq!(stored_tags(&col, note_id)?, ["renamed"]);
+        Ok(())
+    }
+
+    #[test]
+    fn remove_tags_matches_case_folded_parent() -> Result<()> {
+        let mut col = Collection::new();
+        let first = add_note_with_tags(&mut col, &["Straße::a", "keep"])?;
+        let second = add_note_with_tags(&mut col, &["STRASSE::b"])?;
+
+        let response = TagsService::remove_tags(
+            &mut col,
+            generic::String {
+                val: "Straße".into(),
+            },
+        )?;
+
+        assert_eq!(response.count, 2);
+        assert_eq!(stored_tags(&col, first)?, ["keep"]);
+        assert_eq!(stored_tags(&col, second)?, Vec::<String>::new());
+        Ok(())
+    }
+
+    #[test]
+    fn reparent_tags_matches_case_folded_parent() -> Result<()> {
+        let mut col = Collection::new();
+        let first = add_note_with_tags(&mut col, &["Straße::a"])?;
+        let second = add_note_with_tags(&mut col, &["STRASSE::b"])?;
+
+        let response = TagsService::reparent_tags(
+            &mut col,
+            anki_proto::tags::ReparentTagsRequest {
+                tags: vec!["Straße".into()],
+                new_parent: "target".into(),
+            },
+        )?;
+
+        assert_eq!(response.count, 2);
+        assert_eq!(stored_tags(&col, first)?, ["target::Straße::a"]);
+        assert_eq!(stored_tags(&col, second)?, ["target::Straße::b"]);
+        Ok(())
+    }
+
+    #[test]
     fn find_and_replace_tag_reports_invalid_regex_without_changing_state() -> Result<()> {
         let mut col = Collection::new();
         let note_id = add_note_with_tags(&mut col, &["keep"])?;
