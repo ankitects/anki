@@ -1232,6 +1232,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
     async function loadNote(args: Partial<LoadNoteArgs>) {
         if (args.initial) {
+            lastFocusedFieldIndex = null;
             initialLoadArgs = { ...args, initial: false };
         }
         if (typeof args.focusTo === "undefined") {

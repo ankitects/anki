@@ -66,7 +66,7 @@ async function openEditor(
     await page.waitForSelector(".note-editor", { timeout: 15_000 });
 }
 
-async function createNoteForEditing(
+export async function createNoteForEditing(
     page: Page,
 ): Promise<{ nid: string; notetypeId: string }> {
     const notetypes = NotetypeNames.fromBinary(

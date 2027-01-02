@@ -3,7 +3,7 @@
 
 import type { Page } from "@playwright/test";
 
-import { expect, test } from "./fixtures";
+import { createNoteForEditing, expect, test } from "./fixtures";
 import { bridgeCalls, editableField, fieldContainer } from "./helpers";
 
 const FOCUS_CALL = "focus:";
@@ -98,4 +98,39 @@ test("a browser reload keeps focus untouched until a field has been focused", as
         .poll(async () => focusCallCount(await bridgeCalls(page)), { timeout: 5_000 })
         .toBeGreaterThan(focusCallsAfterClick);
     await expect.poll(() => focusedFieldIndex(page), { timeout: 5_000 }).toBe(1);
+});
+
+test("a browser reload after switching notes does not reuse the previous note's field", async ({ browserNoteEditor: page }) => {
+    const nextNote = await createNoteForEditing(page);
+
+    await editableField(page, 1).click();
+    await expect.poll(() => focusedFieldIndex(page)).toBe(1);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(await focusedFieldIndex(page)).toBe(-1);
+
+    await page.evaluate(
+        (args) =>
+            (window as any).loadNote({
+                nid: args.nid,
+                notetypeId: args.notetypeId,
+                focusTo: null,
+                initial: true,
+            }),
+        nextNote,
+    );
+    await expect(fieldContainer(page, 0).locator(".rich-text-editable")).toHaveText("front");
+    expect(await focusedFieldIndex(page)).toBe(-1);
+    const focusCallsBefore = focusCallCount(await bridgeCalls(page));
+
+    const reloadDone = page.waitForResponse(
+        (response) => response.url().endsWith("/_anki/noteFieldsCheck"),
+        { timeout: 10_000 },
+    );
+    await page.evaluate(() => (window as any).anki.onOperationDidExecute({ noteText: true }));
+    await reloadDone;
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(await focusedFieldIndex(page)).toBe(-1);
+    expect(focusCallCount(await bridgeCalls(page))).toBe(focusCallsBefore);
 });
