@@ -17,6 +17,11 @@ interface AnkiFixtures {
      * bridgeCommand stubbed and an existing persisted note loaded.
      */
     currentEditor: Page;
+    /**
+     * Page navigated to /editor/?mode=browser with bridgeCommand stubbed and a
+     * persisted note loaded with focusTo: null, matching Browse row selection.
+     */
+    browserNoteEditor: Page;
     /** Page navigated to /editor/?mode=add with bridgeCommand stubbed. */
     editorPage: Page;
     /**
@@ -113,6 +118,28 @@ export const test = base.extend<AnkiFixtures>({
                     nid: args.nid,
                     notetypeId: args.notetypeId,
                     focusTo: 0,
+                    initial: true,
+                }),
+            { nid, notetypeId },
+        );
+        await page.waitForSelector(".field-container", { timeout: 15_000 });
+        await use(page);
+    },
+
+    browserNoteEditor: async ({ page }, use) => {
+        await openEditor(page, "browser");
+        await page.waitForFunction(
+            () => typeof (window as any).loadNote === "function",
+            { timeout: 15_000 },
+        );
+        const { nid, notetypeId } = await createNoteForEditing(page);
+        // Browse row selection passes focusTo=None (qt/aqt/browser/browser.py).
+        await page.evaluate(
+            (args) =>
+                (window as any).loadNote({
+                    nid: args.nid,
+                    notetypeId: args.notetypeId,
+                    focusTo: null,
                     initial: true,
                 }),
             { nid, notetypeId },

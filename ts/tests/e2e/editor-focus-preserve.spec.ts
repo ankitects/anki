@@ -66,3 +66,36 @@ test("a noteText reload after leaving a field focuses the last edited field", as
 
     await expect.poll(() => focusedFieldIndex(page), { timeout: 5_000 }).toBe(1);
 });
+
+test("a browser reload keeps focus untouched until a field has been focused", async ({ browserNoteEditor: page }) => {
+    await expect(fieldContainer(page, 0).locator(".rich-text-editable")).toHaveText("front");
+    expect(await focusedFieldIndex(page)).toBe(-1);
+    const focusCallsBefore = focusCallCount(await bridgeCalls(page));
+
+    const reloadDone = page.waitForResponse(
+        (response) => response.url().endsWith("/_anki/noteFieldsCheck"),
+        { timeout: 10_000 },
+    );
+    await page.evaluate(() => (window as any).anki.onOperationDidExecute({ noteText: true }));
+    await reloadDone;
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(await focusedFieldIndex(page)).toBe(-1);
+    expect(focusCallCount(await bridgeCalls(page))).toBe(focusCallsBefore);
+
+    await editableField(page, 1).click();
+    await expect.poll(() => focusedFieldIndex(page)).toBe(1);
+    const focusCallsAfterClick = focusCallCount(await bridgeCalls(page));
+
+    const reloadAfterClick = page.waitForResponse(
+        (response) => response.url().endsWith("/_anki/noteFieldsCheck"),
+        { timeout: 10_000 },
+    );
+    await page.evaluate(() => (window as any).anki.onOperationDidExecute({ noteText: true }));
+    await reloadAfterClick;
+
+    await expect
+        .poll(async () => focusCallCount(await bridgeCalls(page)), { timeout: 5_000 })
+        .toBeGreaterThan(focusCallsAfterClick);
+    await expect.poll(() => focusedFieldIndex(page), { timeout: 5_000 }).toBe(1);
+});
