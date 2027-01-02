@@ -373,7 +373,7 @@ fn card_order_from_sort_column(column: Column, timing: SchedTimingToday) -> Cow<
         Column::Notetype => "(select pos from sort_order where ntid = n.mid) asc".into(),
         Column::OriginalPosition => "(select pos from sort_order where nid = c.nid) asc".into(),
         Column::Reps => "c.reps asc".into(),
-        Column::SortField => "n.sfld collate nocase asc, c.ord asc".into(),
+        Column::SortField => "n.sfld collate nocase asc, n.id asc, c.ord asc".into(),
         Column::Tags => "n.tags asc".into(),
         Column::Answer | Column::Custom | Column::Question => "".into(),
         Column::Stability => "extract_fsrs_variable(c.data, 's') asc".into(),
