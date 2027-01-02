@@ -1551,7 +1551,7 @@ def check_for_updates(
 
         on_done(result)
 
-    mgr.mw.taskman.run_in_background(check, update_info_received)
+    mgr.mw.taskman.run_in_background(check, update_info_received, uses_collection=False)
 
 
 def handle_update_info(
