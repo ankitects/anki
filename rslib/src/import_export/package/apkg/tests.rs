@@ -5,7 +5,9 @@
 
 use std::collections::HashSet;
 use std::fs::File;
+use std::io::Read;
 use std::io::Write;
+use std::path::Path;
 
 use anki_io::read_file;
 use anki_io::write_file;
@@ -17,6 +19,7 @@ use crate::media::files::sha1_of_data;
 use crate::media::MediaManager;
 use crate::prelude::*;
 use crate::search::SearchNode;
+use crate::sync::media::MAX_INDIVIDUAL_MEDIA_FILE_SIZE;
 use crate::tests::open_fs_test_collection;
 use crate::tests::DeckAdder;
 use crate::tests::NoteAdder;
@@ -263,4 +266,242 @@ fn invalid_package_returns_import_error() {
             source: ImportError::Corrupt
         }
     );
+}
+
+fn create_sparse_file(path: &Path, prefix: &[u8], len: u64) {
+    let mut file = File::create(path).unwrap();
+    file.write_all(prefix).unwrap();
+    file.set_len(len).unwrap();
+}
+
+fn read_file_prefix(path: &Path, len: usize) -> Vec<u8> {
+    let mut file = File::open(path).unwrap();
+    let mut buf = vec![0; len];
+    file.read_exact(&mut buf).unwrap();
+    buf
+}
+
+fn assert_preserves_oversized_untracked_media_file(legacy: bool) {
+    let (mut src_col, src_tempdir) = open_fs_test_collection("src");
+    let (mut target_col, _target_tempdir) = open_fs_test_collection("target");
+    let apkg_path = src_tempdir.path().join("oversized.apkg");
+
+    let (main_deck, sibling_deck) = src_col.add_sample_decks();
+    let notetype = src_col.add_sample_notetype();
+    let note = src_col.add_sample_note(&main_deck, &sibling_deck, &notetype);
+    src_col.add_sample_media();
+
+    let large_size = MAX_INDIVIDUAL_MEDIA_FILE_SIZE as u64 + 1;
+    let existing_prefix = b"EXISTING_LARGE_MEDIA";
+    let existing_path = target_col.media_folder.join(SAMPLE_MP3);
+    create_sparse_file(&existing_path, existing_prefix, large_size);
+
+    src_col
+        .export_apkg(
+            &apkg_path,
+            ExportAnkiPackageOptions {
+                with_scheduling: true,
+                with_deck_configs: true,
+                with_media: true,
+                legacy,
+            },
+            SearchNode::from_deck_name("parent::sample"),
+            None,
+        )
+        .unwrap();
+    target_col
+        .import_apkg(&apkg_path, ImportAnkiPackageOptions::default())
+        .unwrap();
+
+    assert_eq!(existing_path.metadata().unwrap().len(), large_size);
+    assert_eq!(
+        read_file_prefix(&existing_path, existing_prefix.len()),
+        existing_prefix
+    );
+
+    let sha1 = sha1_of_data(MP3_DATA);
+    let new_mp3_name = format!("sample-{}.mp3", hex::encode(sha1));
+    assert_eq!(
+        read_file(target_col.media_folder.join(&new_mp3_name)).unwrap(),
+        MP3_DATA
+    );
+    let csums = MediaManager::new(&target_col.media_folder, &target_col.media_db)
+        .unwrap()
+        .all_checksums_as_is();
+    assert_eq!(*csums.get(&new_mp3_name).unwrap(), sha1);
+
+    let imported_note = target_col.storage.get_note(note.id).unwrap().unwrap();
+    assert!(imported_note.fields()[0].contains(&new_mp3_name));
+}
+
+#[test]
+fn import_preserves_oversized_untracked_media_file() {
+    assert_preserves_oversized_untracked_media_file(false);
+    assert_preserves_oversized_untracked_media_file(true);
+}
+
+#[test]
+fn import_preserves_oversized_media_on_case_only_collision() {
+    let (mut src_col, src_tempdir) = open_fs_test_collection("src");
+    let (mut target_col, _target_tempdir) = open_fs_test_collection("target");
+    let apkg_path = src_tempdir.path().join("case_collision.apkg");
+
+    let imported_data = b"small clip";
+    let deck = DeckAdder::new("case-deck").add(&mut src_col);
+    let note = NoteAdder::basic(&mut src_col)
+        .deck(deck.id)
+        .fields(&["[sound:lecture1.mp4]", ""])
+        .add(&mut src_col);
+    src_col.add_media(&[("lecture1.mp4", imported_data)]);
+
+    let large_size = MAX_INDIVIDUAL_MEDIA_FILE_SIZE as u64 + 1;
+    let existing_prefix = b"LARGE_VIDEO";
+    let existing_path = target_col.media_folder.join("Lecture1.mp4");
+    create_sparse_file(&existing_path, existing_prefix, large_size);
+
+    src_col
+        .export_apkg(
+            &apkg_path,
+            ExportAnkiPackageOptions {
+                with_scheduling: true,
+                with_deck_configs: true,
+                with_media: true,
+                legacy: false,
+            },
+            SearchNode::WholeCollection,
+            None,
+        )
+        .unwrap();
+    target_col
+        .import_apkg(&apkg_path, ImportAnkiPackageOptions::default())
+        .unwrap();
+
+    assert_eq!(existing_path.metadata().unwrap().len(), large_size);
+    assert_eq!(
+        read_file_prefix(&existing_path, existing_prefix.len()),
+        existing_prefix
+    );
+
+    let sha1 = sha1_of_data(imported_data);
+    let remapped_name = format!("lecture1-{}.mp4", hex::encode(sha1));
+    assert_eq!(
+        read_file(target_col.media_folder.join(&remapped_name)).unwrap(),
+        imported_data
+    );
+    let imported_note = target_col.storage.get_note(note.id).unwrap().unwrap();
+    assert!(imported_note.fields()[0].contains(&remapped_name));
+}
+
+#[test]
+fn import_skips_static_file_when_oversized_local_file_exists() {
+    let (mut src_col, src_tempdir) = open_fs_test_collection("src");
+    let (mut target_col, _target_tempdir) = open_fs_test_collection("target");
+    let apkg_path = src_tempdir.path().join("static_oversized.apkg");
+
+    let imported_data = b"imported script";
+    let mut nt = Notetype {
+        name: "static-nt".into(),
+        ..Default::default()
+    };
+    nt.add_field("Front");
+    nt.add_template("Card 1", "{{Front}}", "<script src=_large.js></script>");
+    src_col.add_notetype(&mut nt, true).unwrap();
+    let deck = DeckAdder::new("static-deck").add(&mut src_col);
+    let mut note = nt.new_note();
+    note.fields_mut()[0] = "hello".into();
+    src_col.add_note(&mut note, deck.id).unwrap();
+    src_col.add_media(&[("_large.js", imported_data)]);
+
+    let large_size = MAX_INDIVIDUAL_MEDIA_FILE_SIZE as u64 + 1;
+    let existing_prefix = b"LOCAL_LARGE_SCRIPT";
+    let existing_path = target_col.media_folder.join("_large.js");
+    create_sparse_file(&existing_path, existing_prefix, large_size);
+
+    src_col
+        .export_apkg(
+            &apkg_path,
+            ExportAnkiPackageOptions {
+                with_scheduling: true,
+                with_deck_configs: true,
+                with_media: true,
+                legacy: false,
+            },
+            SearchNode::WholeCollection,
+            None,
+        )
+        .unwrap();
+    target_col
+        .import_apkg(&apkg_path, ImportAnkiPackageOptions::default())
+        .unwrap();
+
+    assert_eq!(existing_path.metadata().unwrap().len(), large_size);
+    assert_eq!(
+        read_file_prefix(&existing_path, existing_prefix.len()),
+        existing_prefix
+    );
+    let remapped_name = format!("_large-{}.js", hex::encode(sha1_of_data(imported_data)));
+    assert!(!target_col.media_folder.join(remapped_name).exists());
+}
+
+#[test]
+fn import_handles_zero_byte_untracked_local_media() {
+    let (mut src_col, src_tempdir) = open_fs_test_collection("src");
+    let (mut target_col, _target_tempdir) = open_fs_test_collection("target");
+    let apkg_path = src_tempdir.path().join("zero_byte.apkg");
+
+    let deck = DeckAdder::new("zero-deck").add(&mut src_col);
+    let conflicting_note = NoteAdder::basic(&mut src_col)
+        .deck(deck.id)
+        .fields(&["[sound:sample.mp3]", ""])
+        .add(&mut src_col);
+    let identical_note = NoteAdder::basic(&mut src_col)
+        .deck(deck.id)
+        .fields(&["[sound:empty.mp3]", ""])
+        .add(&mut src_col);
+    src_col.add_media(&[(SAMPLE_MP3, MP3_DATA), ("empty.mp3", b"")]);
+
+    let existing_conflict = target_col.media_folder.join(SAMPLE_MP3);
+    let existing_empty = target_col.media_folder.join("empty.mp3");
+    write_file(&existing_conflict, b"").unwrap();
+    write_file(&existing_empty, b"").unwrap();
+
+    src_col
+        .export_apkg(
+            &apkg_path,
+            ExportAnkiPackageOptions {
+                with_scheduling: true,
+                with_deck_configs: true,
+                with_media: true,
+                legacy: false,
+            },
+            SearchNode::WholeCollection,
+            None,
+        )
+        .unwrap();
+    target_col
+        .import_apkg(&apkg_path, ImportAnkiPackageOptions::default())
+        .unwrap();
+
+    assert_eq!(existing_conflict.metadata().unwrap().len(), 0);
+    let remapped_mp3 = format!("sample-{}.mp3", hex::encode(sha1_of_data(MP3_DATA)));
+    assert_eq!(
+        read_file(target_col.media_folder.join(&remapped_mp3)).unwrap(),
+        MP3_DATA
+    );
+    let imported_conflict = target_col
+        .storage
+        .get_note(conflicting_note.id)
+        .unwrap()
+        .unwrap();
+    assert!(imported_conflict.fields()[0].contains(&remapped_mp3));
+
+    assert_eq!(existing_empty.metadata().unwrap().len(), 0);
+    let unexpected_empty = format!("empty-{}.mp3", hex::encode(sha1_of_data(b"")));
+    assert!(!target_col.media_folder.join(unexpected_empty).exists());
+    let imported_identical = target_col
+        .storage
+        .get_note(identical_note.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(imported_identical.fields()[0], "[sound:empty.mp3]");
 }
