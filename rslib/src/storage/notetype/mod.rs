@@ -314,6 +314,17 @@ impl SqliteStorage {
             .collect()
     }
 
+    pub(crate) fn notes_without_cards_for_notetype(&self, ntid: NotetypeId) -> Result<Vec<NoteId>> {
+        self.db
+            .prepare_cached(
+                "SELECT id FROM notes WHERE mid = ? \
+                 AND NOT EXISTS (SELECT 1 FROM cards WHERE nid = notes.id) \
+                 ORDER BY id",
+            )?
+            .query_and_then([ntid], |row| Ok(row.get(0)?))?
+            .collect()
+    }
+
     pub(crate) fn clear_notetype_usns(&self) -> Result<()> {
         self.db
             .prepare("update notetypes set usn = 0 where usn != 0")?

@@ -12,6 +12,7 @@ use rand::SeedableRng;
 
 use super::Notetype;
 use super::SPECIAL_FIELDS;
+use crate::card::CardType;
 use crate::cloze::cloze_number_in_fields;
 use crate::notetype::NotetypeKind;
 use crate::prelude::*;
@@ -25,6 +26,28 @@ pub(crate) struct AlreadyGeneratedCardInfo {
     pub ord: u32,
     pub original_deck_id: DeckId,
     pub position_if_new: Option<u32>,
+}
+
+impl From<&Card> for AlreadyGeneratedCardInfo {
+    fn from(card: &Card) -> Self {
+        let position_if_new = if card.ctype == CardType::New {
+            let due = if card.original_due == 0 {
+                card.due
+            } else {
+                card.original_due
+            };
+            Some(due.max(0) as u32)
+        } else {
+            None
+        };
+        Self {
+            id: card.id,
+            nid: card.note_id,
+            ord: u32::from(card.template_idx),
+            original_deck_id: card.original_or_current_deck_id(),
+            position_if_new,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -100,9 +123,18 @@ impl<N: Deref<Target = Notetype>> CardGenContext<N> {
         ensure_not_empty: bool,
     ) -> Vec<CardToGenerate> {
         let extracted = extract_data_from_existing_cards(existing);
+        self.new_cards_required_with_extracted(note, &extracted, ensure_not_empty)
+    }
+
+    pub(crate) fn new_cards_required_with_extracted(
+        &self,
+        note: &Note,
+        extracted: &ExtractedCardInfo,
+        ensure_not_empty: bool,
+    ) -> Vec<CardToGenerate> {
         let cards = match self.notetype.config.kind() {
-            NotetypeKind::Normal => self.new_cards_required_normal(note, &extracted),
-            NotetypeKind::Cloze => self.new_cards_required_cloze(note, &extracted),
+            NotetypeKind::Normal => self.new_cards_required_normal(note, extracted),
+            NotetypeKind::Cloze => self.new_cards_required_cloze(note, extracted),
         };
         if extracted.existing_ords.is_empty() && cards.is_empty() && ensure_not_empty {
             // if there are no existing cards and no cards will be generated,
@@ -269,6 +301,7 @@ impl Collection {
     pub(crate) fn generate_cards_for_notetype(
         &mut self,
         ctx: &CardGenContext<impl Deref<Target = Notetype>>,
+        removed_cards: &HashMap<NoteId, Vec<AlreadyGeneratedCardInfo>>,
     ) -> Result<()> {
         let existing_cards = self.storage.existing_cards_for_notetype(ctx.notetype.id)?;
         let by_note = group_generated_cards_by_note(existing_cards);
@@ -284,6 +317,25 @@ impl Collection {
             cache.next_position = None;
             let note = self.storage.get_note(nid)?.unwrap();
             self.generate_cards_for_note(ctx, &note, &existing_cards, None, &mut cache)?;
+        }
+
+        for nid in self
+            .storage
+            .notes_without_cards_for_notetype(ctx.notetype.id)?
+        {
+            cache.next_position = None;
+            let note = self.storage.get_note(nid)?.unwrap();
+            let mut extracted = removed_cards
+                .get(&nid)
+                .map(|cards| extract_data_from_existing_cards(cards))
+                .unwrap_or_default();
+            // Removed cards no longer exist, so none of their ordinals should
+            // block generation of new cards.
+            extracted.existing_ords.clear();
+            let cards = ctx.new_cards_required_with_extracted(&note, &extracted, true);
+            if !cards.is_empty() {
+                self.add_generated_cards(note.id, &cards, ctx.last_deck, &mut cache)?;
+            }
         }
 
         Ok(())
