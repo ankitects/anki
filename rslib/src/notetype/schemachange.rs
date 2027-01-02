@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::mem;
 
+use super::AlreadyGeneratedCardInfo;
 use super::CardGenContext;
 use super::CardTemplate;
 use super::Notetype;
@@ -136,11 +137,16 @@ impl Collection {
             self.set_schema_modified()?;
         }
 
+        let mut removed_cards: HashMap<NoteId, Vec<AlreadyGeneratedCardInfo>> = HashMap::new();
         // remove any cards where the template was deleted
         if !changes.removed.is_empty() {
             let ords =
                 SearchBuilder::any(changes.removed.iter().cloned().map(TemplateKind::Ordinal));
             for card in self.all_cards_for_search(nt.id.and(ords))? {
+                removed_cards
+                    .entry(card.note_id)
+                    .or_default()
+                    .push(AlreadyGeneratedCardInfo::from(&card));
                 self.remove_card_and_add_grave_undoable(card, usn)?;
             }
         }
@@ -157,7 +163,7 @@ impl Collection {
         if should_generate_cards(&changes, nt, old_templates) {
             let last_deck = self.get_last_deck_added_to_for_notetype(nt.id);
             let ctx = CardGenContext::new(nt, last_deck, usn);
-            self.generate_cards_for_notetype(&ctx)?;
+            self.generate_cards_for_notetype(&ctx, &removed_cards)?;
         }
 
         Ok(())
@@ -199,6 +205,8 @@ impl Note {
 #[cfg(test)]
 mod test {
     use super::*;
+    use crate::card::CardQueue;
+    use crate::card::CardType;
     use crate::search::SortMode;
 
     #[test]
@@ -331,6 +339,230 @@ mod test {
             col.search_cards(note.id, SortMode::NoOrder).unwrap().len(),
             2
         );
+
+        Ok(())
+    }
+
+    fn note_cards(col: &mut Collection, nid: NoteId) -> Vec<Card> {
+        let mut cards = col.all_cards_for_search(nid).unwrap();
+        cards.sort_by_key(|c| c.template_idx);
+        cards
+    }
+
+    #[test]
+    fn replacing_only_template_in_one_update_generates_cards_in_original_decks() -> Result<()> {
+        let mut col = Collection::new();
+        let spanish = col.get_or_create_normal_deck("Spanish")?.id;
+        let french = col.get_or_create_normal_deck("French")?.id;
+        let mut filtered = Deck::new_filtered();
+        filtered.name = NativeDeckName::from_human_name("Filtered");
+        col.add_or_update_deck(&mut filtered)?;
+        let filtered_id = filtered.id;
+
+        let mut nt = (*col.get_notetype_by_name("Basic")?.unwrap()).clone();
+        let mut added = Vec::new();
+        for (idx, did) in [(0, spanish), (1, spanish), (2, french), (3, french)] {
+            let mut note = nt.new_note();
+            note.set_field(0, format!("front {idx}"))?;
+            note.set_field(1, format!("back {idx}"))?;
+            col.add_note(&mut note, did)?;
+            let card = note_cards(&mut col, note.id).remove(0);
+            added.push((note.id, did, card));
+        }
+
+        // Convert one French card to Review so its due is not a new-queue position.
+        let mut review_card = added[2].2.clone();
+        review_card.ctype = CardType::Review;
+        review_card.queue = CardQueue::Review;
+        review_card.due = 500;
+        col.storage.update_card(&review_card)?;
+
+        // Put one Spanish new card inside a filtered deck with original_due = 42.
+        let mut filtered_card = added[1].2.clone();
+        filtered_card.original_deck_id = spanish;
+        filtered_card.deck_id = filtered_id;
+        filtered_card.original_due = 42;
+        filtered_card.due = 1;
+        col.storage.update_card(&filtered_card)?;
+
+        let old_template_name = nt.templates[0].name.clone();
+        let old_card_ids: Vec<CardId> = added.iter().map(|(_, _, c)| c.id).collect();
+        let expected_due_0 = added[0].2.due;
+        let expected_due_3 = added[3].2.due;
+
+        // Add Card 2 and remove Card 1 before a single update_notetype call.
+        nt.add_template("Card 2", "New: {{Front}}", "{{Back}}");
+        nt.templates.remove(0);
+        col.update_notetype(&mut nt, false)?;
+
+        for (nid, expected_did, _) in &added {
+            let cards = note_cards(&mut col, *nid);
+            assert_eq!(cards.len(), 1, "note {nid} should have 1 card");
+            assert_eq!(cards[0].template_idx, 0);
+            assert_eq!(cards[0].deck_id, *expected_did);
+        }
+        assert_eq!(note_cards(&mut col, added[0].0)[0].due, expected_due_0);
+        assert_eq!(note_cards(&mut col, added[1].0)[0].due, 42);
+        assert_ne!(note_cards(&mut col, added[2].0)[0].due, 500);
+        assert_eq!(note_cards(&mut col, added[3].0)[0].due, expected_due_3);
+
+        // Undo restores the original cards and template.
+        col.undo()?;
+        let restored_nt = col.get_notetype(nt.id)?.unwrap();
+        assert_eq!(restored_nt.templates[0].name, old_template_name);
+        let restored_card_ids: Vec<CardId> = added
+            .iter()
+            .map(|(nid, _, _)| note_cards(&mut col, *nid)[0].id)
+            .collect();
+        assert_eq!(restored_card_ids, old_card_ids);
+
+        Ok(())
+    }
+
+    #[test]
+    fn replacing_only_template_respects_template_deck_override() -> Result<()> {
+        let mut col = Collection::new();
+        let spanish = col.get_or_create_normal_deck("Spanish")?.id;
+        let override_deck = col.get_or_create_normal_deck("Override")?.id;
+
+        let mut nt = (*col.get_notetype_by_name("Basic")?.unwrap()).clone();
+        let mut note = nt.new_note();
+        note.set_field(0, "front")?;
+        note.set_field(1, "back")?;
+        col.add_note(&mut note, spanish)?;
+
+        nt.add_template("Card 2", "New: {{Front}}", "{{Back}}");
+        nt.templates[1].config.target_deck_id = override_deck.0;
+        nt.templates.remove(0);
+        col.update_notetype(&mut nt, false)?;
+
+        let cards = note_cards(&mut col, note.id);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].deck_id, override_deck);
+
+        Ok(())
+    }
+
+    #[test]
+    fn removing_only_active_template_and_adding_new_one_keeps_all_notes_with_cards() -> Result<()> {
+        let mut col = Collection::new();
+        let spanish = col.get_or_create_normal_deck("Spanish")?.id;
+        let french = col.get_or_create_normal_deck("French")?.id;
+
+        let mut nt = (*col
+            .get_notetype_by_name("Basic (optional reversed card)")?
+            .unwrap())
+        .clone();
+        let mut with_reverse = nt.new_note();
+        with_reverse.set_field(0, "front 1")?;
+        with_reverse.set_field(1, "back 1")?;
+        with_reverse.set_field(2, "y")?;
+        col.add_note(&mut with_reverse, spanish)?;
+
+        let mut without_reverse = nt.new_note();
+        without_reverse.set_field(0, "front 2")?;
+        without_reverse.set_field(1, "back 2")?;
+        col.add_note(&mut without_reverse, french)?;
+
+        // Save 1: remove Card 1; the note without Add Reverse loses its only card.
+        nt.templates.remove(0);
+        col.update_notetype(&mut nt, false)?;
+
+        let rev_cards = note_cards(&mut col, with_reverse.id);
+        assert_eq!(rev_cards.len(), 1);
+        assert_eq!(rev_cards[0].template_idx, 0);
+        assert_eq!(rev_cards[0].deck_id, spanish);
+
+        let no_rev_cards = note_cards(&mut col, without_reverse.id);
+        assert_eq!(no_rev_cards.len(), 1);
+        assert_eq!(no_rev_cards[0].template_idx, 0);
+        assert_eq!(no_rev_cards[0].deck_id, french);
+
+        let empty = col.empty_cards()?;
+        let empty_for_nt = empty
+            .iter()
+            .find(|(id, _)| *id == nt.id)
+            .map(|(_, notes)| notes.as_slice())
+            .unwrap_or(&[]);
+        assert_eq!(empty_for_nt.len(), 1);
+        assert_eq!(empty_for_nt[0].nid, without_reverse.id);
+
+        // Save 2: reload after Save 1, add a new card type; both notes receive card ord
+        // 1 in their original deck.
+        let mut nt = (*col.get_notetype(nt.id)?.unwrap()).clone();
+        nt.add_template("Card 2", "{{Front}}", "{{Back}}");
+        col.update_notetype(&mut nt, false)?;
+
+        let rev_cards = note_cards(&mut col, with_reverse.id);
+        assert_eq!(rev_cards.len(), 2);
+        assert_eq!(rev_cards[1].template_idx, 1);
+        assert_eq!(rev_cards[1].deck_id, spanish);
+
+        let no_rev_cards = note_cards(&mut col, without_reverse.id);
+        assert_eq!(no_rev_cards.len(), 2);
+        assert_eq!(no_rev_cards[1].template_idx, 1);
+        assert_eq!(no_rev_cards[1].deck_id, french);
+
+        Ok(())
+    }
+
+    #[test]
+    fn updating_templates_generates_cards_for_preexisting_cardless_note() -> Result<()> {
+        let mut col = Collection::new();
+        let spanish = col.get_or_create_normal_deck("Spanish")?.id;
+
+        let mut nt = (*col.get_notetype_by_name("Basic")?.unwrap()).clone();
+        let mut note = nt.new_note();
+        note.set_field(0, "front")?;
+        note.set_field(1, "back")?;
+        col.add_note(&mut note, spanish)?;
+
+        let cid = note_cards(&mut col, note.id)[0].id;
+        col.storage.remove_card(cid)?;
+        assert!(note_cards(&mut col, note.id).is_empty());
+
+        nt.add_template("Card 2", "{{Front}} 2", "{{Back}}");
+        col.update_notetype(&mut nt, false)?;
+
+        let cards = note_cards(&mut col, note.id);
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].template_idx, 0);
+        assert_eq!(cards[0].deck_id, spanish);
+        assert_eq!(cards[1].template_idx, 1);
+        assert_eq!(cards[1].deck_id, spanish);
+
+        Ok(())
+    }
+
+    #[test]
+    fn replacing_template_with_surviving_sibling_uses_surviving_card_deck() -> Result<()> {
+        let mut col = Collection::new();
+        let spanish = col.get_or_create_normal_deck("Spanish")?.id;
+        let french = col.get_or_create_normal_deck("French")?.id;
+
+        let mut nt = (*col
+            .get_notetype_by_name("Basic (and reversed card)")?
+            .unwrap())
+        .clone();
+        let mut note = nt.new_note();
+        note.set_field(0, "front")?;
+        note.set_field(1, "back")?;
+        col.add_note(&mut note, spanish)?;
+
+        let ord1_id = note_cards(&mut col, note.id)[1].id;
+        col.set_deck(&[ord1_id], french)?;
+
+        nt.add_template("Card 3", "{{Front}} 3", "{{Back}}");
+        nt.templates.remove(0);
+        col.update_notetype(&mut nt, false)?;
+
+        let cards = note_cards(&mut col, note.id);
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].id, ord1_id);
+        assert_eq!(cards[0].template_idx, 0);
+        assert_eq!(cards[0].deck_id, french);
+        assert_eq!(cards[1].template_idx, 1);
+        assert_eq!(cards[1].deck_id, french);
 
         Ok(())
     }
